@@ -1,7 +1,141 @@
+import base64
+import json
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
 
-from server import fetch_calendar, parse_calendar, validate_feed_url
+from server import (
+    CalendarConfigError,
+    MAX_FEED_BYTES,
+    _read_bounded_response,
+    fetch_caldav_calendar,
+    fetch_calendar,
+    load_calendar_credentials,
+    load_calendar_url,
+    parse_calendar,
+    validate_calendar_range,
+    validate_feed_url,
+    validate_icloud_url,
+)
+
+
+class CalendarConfigTests(unittest.TestCase):
+    def test_loads_and_normalizes_url_from_file(self):
+        with TemporaryDirectory() as directory:
+            config_file = Path(directory) / "calendar.url"
+            config_file.write_text(
+                " webcal://p12-caldav.icloud.com/published/2/example \n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertEqual(
+                    load_calendar_url(),
+                    "https://p12-caldav.icloud.com/published/2/example",
+                )
+
+    def test_missing_config_file_has_clear_error(self):
+        with TemporaryDirectory() as directory, patch(
+            "server.ROOT", Path(directory)
+        ):
+            with self.assertRaisesRegex(CalendarConfigError, "is missing"):
+                load_calendar_url()
+
+    def test_rejects_invalid_url_in_config_file(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.url").write_text(
+                "https://example.com/calendar", encoding="utf-8"
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(CalendarConfigError, "supported Apple"):
+                    load_calendar_url()
+
+    def test_loads_credentials_from_local_json_file(self):
+        credentials = {
+            "username": "person@example.com",
+            "app_specific_password": "abcd-efgh-ijkl-mnop",
+        }
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.auth.json").write_text(
+                json.dumps(credentials), encoding="utf-8"
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertEqual(
+                    load_calendar_credentials(),
+                    ("person@example.com", "abcd-efgh-ijkl-mnop"),
+                )
+
+
+class CalDAVFetchTests(unittest.TestCase):
+    def test_sends_authenticated_report_and_parses_calendar_data(self):
+        response_body = b"""<D:multistatus xmlns:D="DAV:"
+ xmlns:C="urn:ietf:params:xml:ns:caldav">
+  <D:response><D:propstat><D:prop><C:calendar-data>BEGIN:VCALENDAR
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20261228
+SUMMARY:Private event
+END:VEVENT
+END:VCALENDAR</C:calendar-data></D:prop></D:propstat></D:response>
+</D:multistatus>"""
+        with patch("server.build_opener") as build_opener:
+            response = (
+                build_opener.return_value.open.return_value
+                .__enter__.return_value
+            )
+            response.headers = {}
+            response.read.return_value = response_body
+            events = fetch_caldav_calendar(
+                "https://p107-caldav.icloud.com/foo/calendars/bar",
+                "person@example.com",
+                "abcd-efgh-ijkl-mnop",
+                "2026-12-01",
+                "2027-01-15",
+            )
+
+        request = build_opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.get_method(), "REPORT")
+        self.assertIn(b' start="20261201T000000Z" end="20270115T000000Z"', request.data)
+        self.assertEqual(
+            request.get_header("Authorization"),
+            "Basic "
+            + base64.b64encode(
+                b"person@example.com:abcd-efgh-ijkl-mnop"
+            ).decode("ascii"),
+        )
+        self.assertEqual(events[0]["summary"], "Private event")
+        self.assertTrue(events[0]["all_day"])
+
+
+class CalendarRangeTests(unittest.TestCase):
+    def test_formats_range_for_caldav_and_rejects_invalid_ranges(self):
+        self.assertEqual(
+            validate_calendar_range("2026-12-01", "2027-01-15"),
+            ("20261201T000000Z", "20270115T000000Z"),
+        )
+        for start, end in (
+            ("2026-12-01", "2026-12-01"),
+            ("2026-12-02", "2026-12-01"),
+            ("invalid", "2026-12-01"),
+            ("2026-12-01", "2027-02-02"),
+        ):
+            with self.subTest(start=start, end=end), self.assertRaises(ValueError):
+                validate_calendar_range(start, end)
+
+
+class BoundedResponseTests(unittest.TestCase):
+    def test_reports_exact_size_overage_from_content_length(self):
+        response = Mock()
+        response.headers = {"Content-Length": str(MAX_FEED_BYTES + 8192)}
+        with self.assertRaisesRegex(ValueError, "8,192 bytes above"):
+            _read_bounded_response(response, "CalDAV response")
+        response.read.assert_not_called()
+
+    def test_reports_minimum_overage_when_size_is_unknown(self):
+        response = Mock()
+        response.headers = {}
+        response.read.return_value = b"x" * (MAX_FEED_BYTES + 1)
+        with self.assertRaisesRegex(ValueError, "at least 1 byte"):
+            _read_bounded_response(response, "CalDAV response")
 
 
 class FeedUrlTests(unittest.TestCase):
@@ -41,6 +175,14 @@ class FeedUrlTests(unittest.TestCase):
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 validate_feed_url(url)
+
+    def test_rejects_private_caldav_paths(self):
+        with self.assertRaisesRegex(ValueError, "public Apple"):
+            validate_feed_url("https://p107-caldav.icloud.com/foo/calendars/bar")
+
+    def test_accepts_private_icloud_caldav_url_for_authenticated_access(self):
+        url = "https://p107-caldav.icloud.com/foo/calendars/bar"
+        self.assertEqual(validate_icloud_url(url), url)
 
 
 class CalendarParsingTests(unittest.TestCase):

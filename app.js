@@ -1,9 +1,9 @@
 const monthLabel = document.querySelector("#month-label");
 const daysContainer = document.querySelector("#days");
 const statusMessage = document.querySelector("#status");
-const feedInput = document.querySelector("#feed-url");
 let displayedMonth = new Date();
 let events = [];
+let calendarRequestId = 0;
 
 function dateKey(year, month, day) {
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -28,6 +28,27 @@ function eventLabel(event) {
   const start = new Date(event.start);
   const time = start.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return `${time} ${event.summary}`;
+}
+
+function visibleCalendarRange(monthDate) {
+  const firstDay = new Date(
+    monthDate.getFullYear(),
+    monthDate.getMonth(),
+    1,
+  ).getDay();
+  const firstCell = new Date(
+    monthDate.getFullYear(),
+    monthDate.getMonth(),
+    1 - firstDay,
+  );
+  const start = new Date(firstCell);
+  start.setDate(firstCell.getDate() - 1);
+  const end = new Date(firstCell);
+  end.setDate(firstCell.getDate() + 43);
+  return {
+    start: dateKey(start.getFullYear(), start.getMonth(), start.getDate()),
+    end: dateKey(end.getFullYear(), end.getMonth(), end.getDate()),
+  };
 }
 
 function renderCalendar() {
@@ -76,18 +97,30 @@ function renderCalendar() {
   }
 }
 
-async function loadCalendar(url) {
+async function loadCalendar() {
+  const requestId = ++calendarRequestId;
+  const range = visibleCalendarRange(displayedMonth);
+  const query = new URLSearchParams(range);
   statusMessage.classList.remove("error");
   statusMessage.textContent = "Loading calendar…";
+  events = [];
+  renderCalendar();
   try {
-    const response = await fetch(`/api/events?${new URLSearchParams({ url })}`);
+    const response = await fetch(`/api/events?${query}`);
+    if (requestId !== calendarRequestId) return;
+    if (!response.headers.get("content-type")?.includes("application/json")) {
+      throw new Error(
+        "Calendar API unavailable. Start the Python server and open http://127.0.0.1:8000."
+      );
+    }
     const result = await response.json();
+    if (requestId !== calendarRequestId) return;
     if (!response.ok) throw new Error(result.error || "Could not load calendar.");
     events = result.events;
-    localStorage.setItem("calendarFeedUrl", url);
     statusMessage.textContent = `${events.length} events loaded.`;
     renderCalendar();
   } catch (error) {
+    if (requestId !== calendarRequestId) return;
     events = [];
     statusMessage.textContent = error.message || "Could not load calendar.";
     statusMessage.classList.add("error");
@@ -95,29 +128,20 @@ async function loadCalendar(url) {
   }
 }
 
-document.querySelector("#feed-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  loadCalendar(feedInput.value.trim());
-});
-
 document.querySelector("#previous-month").addEventListener("click", () => {
   displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() - 1, 1);
-  renderCalendar();
+  loadCalendar();
 });
 
 document.querySelector("#next-month").addEventListener("click", () => {
   displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + 1, 1);
-  renderCalendar();
+  loadCalendar();
 });
 
 document.querySelector("#today").addEventListener("click", () => {
   displayedMonth = new Date();
-  renderCalendar();
+  loadCalendar();
 });
 
 renderCalendar();
-const savedUrl = localStorage.getItem("calendarFeedUrl");
-if (savedUrl) {
-  feedInput.value = savedUrl;
-  loadCalendar(savedUrl);
-}
+loadCalendar();

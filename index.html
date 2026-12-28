@@ -15,13 +15,6 @@
         <p class="eyebrow">HOME KIOSK</p>
         <h1>Calendar</h1>
       </div>
-      <form id="feed-form" class="feed-form">
-        <label for="feed-url">Apple calendar subscription link</label>
-        <div class="feed-input">
-          <input id="feed-url" name="url" type="url" placeholder="https://…icloud.com/…" autocomplete="url" required>
-          <button type="submit">Load calendar</button>
-        </div>
-      </form>
     </header>
 
     <section class="calendar-panel" aria-label="Monthly calendar">
@@ -33,7 +26,7 @@
         </div>
         <button id="today" class="today-button" type="button">Today</button>
       </div>
-      <p id="status" class="status" role="status">Add a public iCloud calendar link to get started.</p>
+      <p id="status" class="status" role="status">Loading calendar…</p>
       <div class="calendar-grid" role="grid" aria-label="Calendar dates">
         <div class="weekday" role="columnheader">Sun</div>
         <div class="weekday" role="columnheader">Mon</div>
