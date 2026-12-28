@@ -33,36 +33,9 @@ button {
   padding: clamp(20px, 4vw, 48px);
 }
 
-.topbar {
-  margin-bottom: 30px;
-}
-
-.eyebrow {
-  margin: 0 0 5px;
-  color: #87c6ed;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-}
-
-h1,
 h2,
 p {
   margin-top: 0;
-}
-
-h1 {
-  margin-bottom: 0;
-  font-size: clamp(2rem, 5vw, 3.2rem);
-  letter-spacing: -0.04em;
-}
-
-.today-button {
-  border: 0;
-  border-radius: 8px;
-  background: #87c6ed;
-  color: #10202d;
-  font-weight: 700;
 }
 
 .calendar-panel {
@@ -76,35 +49,14 @@ h1 {
 .calendar-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   padding: 18px 22px;
 }
 
-.month-controls {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.month-controls h2 {
-  min-width: 190px;
+.calendar-toolbar h2 {
   margin: 0;
   text-align: center;
   font-size: 1.35rem;
-}
-
-.icon-button {
-  width: 40px;
-  height: 40px;
-  border: 1px solid #405363;
-  border-radius: 50%;
-  background: transparent;
-  font-size: 1.7rem;
-  line-height: 1;
-}
-
-.today-button {
-  padding: 10px 16px;
 }
 
 .status {
@@ -183,29 +135,13 @@ h1 {
   white-space: nowrap;
 }
 
-.more-events {
-  margin: 5px 0 0 5px;
-  color: #aebdcb;
-  font-size: 0.72rem;
-}
-
 @media (max-width: 700px) {
   .calendar-toolbar {
     padding: 14px 12px;
   }
 
-  .month-controls {
-    gap: 8px;
-  }
-
-  .month-controls h2 {
-    min-width: 145px;
+  .calendar-toolbar h2 {
     font-size: 1.1rem;
-  }
-
-  .icon-button {
-    width: 34px;
-    height: 34px;
   }
 
   .day {

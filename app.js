@@ -80,19 +80,13 @@ function renderCalendar() {
     cell.append(number);
 
     const dayEvents = eventsForDay(key);
-    dayEvents.slice(0, 3).forEach((event) => {
+    dayEvents.forEach((event) => {
       const item = document.createElement("div");
       item.className = "event";
       item.textContent = eventLabel(event);
       item.title = event.summary;
       cell.append(item);
     });
-    if (dayEvents.length > 3) {
-      const more = document.createElement("p");
-      more.className = "more-events";
-      more.textContent = `+${dayEvents.length - 3} more`;
-      cell.append(more);
-    }
     daysContainer.append(cell);
   }
 }
@@ -117,7 +111,8 @@ async function loadCalendar() {
     if (requestId !== calendarRequestId) return;
     if (!response.ok) throw new Error(result.error || "Could not load calendar.");
     events = result.events;
-    statusMessage.textContent = `${events.length} events loaded.`;
+    console.log(`${events.length} events loaded.`);
+    statusMessage.textContent = "";
     renderCalendar();
   } catch (error) {
     if (requestId !== calendarRequestId) return;
@@ -127,21 +122,6 @@ async function loadCalendar() {
     renderCalendar();
   }
 }
-
-document.querySelector("#previous-month").addEventListener("click", () => {
-  displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() - 1, 1);
-  loadCalendar();
-});
-
-document.querySelector("#next-month").addEventListener("click", () => {
-  displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + 1, 1);
-  loadCalendar();
-});
-
-document.querySelector("#today").addEventListener("click", () => {
-  displayedMonth = new Date();
-  loadCalendar();
-});
 
 renderCalendar();
 loadCalendar();
