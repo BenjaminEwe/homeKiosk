@@ -1,0 +1,279 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #101923;
+  color: #eef4fa;
+  font-synthesis: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 50% 0, #23374a, #101923 58%);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  color: inherit;
+  cursor: pointer;
+}
+
+.page {
+  width: min(1200px, 100%);
+  margin: 0 auto;
+  padding: clamp(20px, 4vw, 48px);
+}
+
+.topbar {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 28px;
+  margin-bottom: 30px;
+}
+
+.eyebrow {
+  margin: 0 0 5px;
+  color: #87c6ed;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 0;
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  letter-spacing: -0.04em;
+}
+
+.feed-form {
+  width: min(520px, 55%);
+}
+
+.feed-form label {
+  display: block;
+  margin-bottom: 8px;
+  color: #b8c6d3;
+  font-size: 0.85rem;
+}
+
+.feed-input {
+  display: flex;
+  gap: 8px;
+}
+
+.feed-input input {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid #405363;
+  border-radius: 8px;
+  outline: none;
+  background: #15222e;
+  color: #eef4fa;
+}
+
+.feed-input input:focus {
+  border-color: #87c6ed;
+}
+
+.feed-input button,
+.today-button {
+  border: 0;
+  border-radius: 8px;
+  background: #87c6ed;
+  color: #10202d;
+  font-weight: 700;
+}
+
+.feed-input button {
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.calendar-panel {
+  overflow: hidden;
+  border: 1px solid #334656;
+  border-radius: 14px;
+  background: rgb(18 29 40 / 92%);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 20%);
+}
+
+.calendar-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px;
+}
+
+.month-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.month-controls h2 {
+  min-width: 190px;
+  margin: 0;
+  text-align: center;
+  font-size: 1.35rem;
+}
+
+.icon-button {
+  width: 40px;
+  height: 40px;
+  border: 1px solid #405363;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 1.7rem;
+  line-height: 1;
+}
+
+.today-button {
+  padding: 10px 16px;
+}
+
+.status {
+  min-height: 1.5em;
+  margin: 0;
+  padding: 0 22px 14px;
+  color: #aebdcb;
+  font-size: 0.88rem;
+}
+
+.status.error {
+  color: #ff9f9f;
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid #334656;
+}
+
+.weekday {
+  padding: 12px 8px;
+  color: #9fb0bf;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.days {
+  display: contents;
+}
+
+.day {
+  min-height: clamp(94px, 15vw, 150px);
+  padding: 9px;
+  border-top: 1px solid #293a49;
+  border-right: 1px solid #293a49;
+}
+
+.day:nth-child(7n) {
+  border-right: 0;
+}
+
+.day.outside-month {
+  color: #72808d;
+  background: rgb(8 15 22 / 25%);
+}
+
+.day-number {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 0.85rem;
+}
+
+.day.today .day-number {
+  background: #87c6ed;
+  color: #10202d;
+  font-weight: 800;
+}
+
+.event {
+  overflow: hidden;
+  margin-top: 5px;
+  padding: 4px 6px;
+  border-left: 3px solid #7fd0b1;
+  border-radius: 3px;
+  background: #203d3b;
+  color: #d7f6e8;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more-events {
+  margin: 5px 0 0 5px;
+  color: #aebdcb;
+  font-size: 0.72rem;
+}
+
+@media (max-width: 700px) {
+  .topbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .feed-form {
+    width: 100%;
+  }
+
+  .feed-input button {
+    padding: 0 11px;
+  }
+
+  .calendar-toolbar {
+    padding: 14px 12px;
+  }
+
+  .month-controls {
+    gap: 8px;
+  }
+
+  .month-controls h2 {
+    min-width: 145px;
+    font-size: 1.1rem;
+  }
+
+  .icon-button {
+    width: 34px;
+    height: 34px;
+  }
+
+  .day {
+    min-height: 78px;
+    padding: 4px;
+  }
+
+  .weekday {
+    padding: 9px 2px;
+    font-size: 0.65rem;
+  }
+
+  .event {
+    font-size: 0.65rem;
+  }
+}
