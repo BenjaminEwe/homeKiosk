@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from server import parse_calendar, validate_feed_url
+from server import fetch_calendar, parse_calendar, validate_feed_url
 
 
 class FeedUrlTests(unittest.TestCase):
@@ -14,11 +15,27 @@ class FeedUrlTests(unittest.TestCase):
             "https://p12-caldav.icloud.com/published/2/example",
         )
 
+    def test_fetch_uses_normalized_webcal_url(self):
+        with patch("server.build_opener") as build_opener:
+            response = build_opener.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = b""
+            self.assertEqual(
+                fetch_calendar("webcal://p12-caldav.icloud.com/published/2/example"),
+                [],
+            )
+        request = build_opener.return_value.open.call_args.args[0]
+        self.assertEqual(
+            request.full_url,
+            "https://p12-caldav.icloud.com/published/2/example",
+        )
+
     def test_rejects_non_icloud_or_insecure_urls(self):
         for url in (
             "http://p12-caldav.icloud.com/calendar",
             "https://example.com/calendar",
             "https://icloud.com.evil.example/calendar",
+            "https://127.0.0.1.icloud.com/calendar",
+            "https://www.icloud.com/calendar",
             "https://user@p12-caldav.icloud.com/calendar",
             "https://p12-caldav.icloud.com:8443/calendar",
         ):

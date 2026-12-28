@@ -27,7 +27,7 @@ def validate_feed_url(url):
     hostname = (parts.hostname or "").lower()
     if (
         parts.scheme not in ("https", "webcal")
-        or not hostname.endswith(".icloud.com")
+        or not re.fullmatch(r"(?:p\d+-)?caldav\.icloud\.com", hostname)
         or parts.username is not None
         or parts.password is not None
         or parts.port not in (None, 443)
@@ -137,7 +137,7 @@ def parse_calendar(content):
 
 
 def fetch_calendar(url):
-    validate_feed_url(url)
+    url = validate_feed_url(url)
     request = Request(
         url,
         headers={
