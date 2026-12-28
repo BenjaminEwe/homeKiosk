@@ -1,10 +1,12 @@
 # homeKiosk
 
 A small, dependency-free calendar kiosk for Debian devices. It serves a static
-monthly calendar page and imports events from a public Apple iCloud calendar
-subscription link or an authenticated private CalDAV calendar. The server uses
-Python's standard library; no virtual environment or package installation is
-required.
+calendar page showing the previous week, this week, and the next two weeks.
+On shorter displays it drops the previous week, then the second and first
+upcoming weeks in that order. It imports events from a public Apple iCloud
+calendar subscription link or an authenticated private CalDAV calendar. The
+server uses Python's standard library; no virtual environment or package
+installation is required.
 
 ## Run
 

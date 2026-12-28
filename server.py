@@ -12,6 +12,8 @@ from urllib.parse import parse_qs, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from mock_data import build_mock_events
+
 
 ROOT = Path(__file__).resolve().parent
 MAX_FEED_BYTES = 2 * 1024 * 1024
@@ -246,46 +248,6 @@ def parse_calendar(content):
         if name in ("DTSTART", "DTEND", "SUMMARY"):
             current[name] = (value, params)
     return sorted(events, key=lambda event: event["start"])
-
-
-def build_mock_events(today=None):
-    today = today or date.today()
-    week_start = today - timedelta(days=(today.weekday() + 1) % 7)
-    trip_start = week_start + timedelta(days=4)
-    single_day = trip_start + timedelta(days=2)
-    timed_day = single_day
-    return [
-        {
-            "summary": "Weekend stay",
-            "start": (trip_start + timedelta(days=1)).isoformat(),
-            "end": (trip_start + timedelta(days=4)).isoformat(),
-            "all_day": True,
-        },
-        {
-            "summary": "Five-day trip",
-            "start": trip_start.isoformat(),
-            "end": (trip_start + timedelta(days=5)).isoformat(),
-            "all_day": True,
-        },
-        {
-            "summary": "Timed Event",
-            "start": datetime.combine(timed_day, time(11)).isoformat(),
-            "end": datetime.combine(timed_day, time(18)).isoformat(),
-            "all_day": False,
-        },
-        {
-            "summary": "Multi-day timed event",
-            "start": datetime.combine(trip_start, time(11)).isoformat(),
-            "end": datetime.combine(trip_start + timedelta(days=2), time(18)).isoformat(),
-            "all_day": False,
-        },
-        {
-            "summary": "Single day",
-            "start": single_day.isoformat(),
-            "end": (single_day + timedelta(days=1)).isoformat(),
-            "all_day": True,
-        },
-    ]
 
 
 def fetch_calendar(url):

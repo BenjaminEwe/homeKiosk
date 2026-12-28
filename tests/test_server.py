@@ -268,6 +268,16 @@ class MockCalendarTests(unittest.TestCase):
             f"{(trip_start + timedelta(days=2)).isoformat()}T18:00:00",
         )
         self.assertFalse(timed_multiday["all_day"])
+        long_timed_events = [
+            event for event in events
+            if not event["all_day"] and len(event["summary"]) >= 70
+        ]
+        self.assertGreaterEqual(len(long_timed_events), 2)
+        overnight = next(
+            event for event in events if event["summary"] == "Overnight support window"
+        )
+        self.assertLess(overnight["start"], overnight["end"])
+        self.assertNotEqual(overnight["start"][:10], overnight["end"][:10])
 
     def test_mock_api_does_not_load_calendar_configuration(self):
         handler = object.__new__(KioskHandler)

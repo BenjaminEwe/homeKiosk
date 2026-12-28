@@ -56,28 +56,30 @@ function compareEventBarPriority(first, second) {
     || Number(second.all_day) - Number(first.all_day);
 }
 
-function eventLabel(event) {
-  if (event.all_day) return event.summary;
+function setEventLabel(element, event) {
+  if (event.all_day) {
+    element.textContent = event.summary;
+    return;
+  }
   const start = new Date(event.start);
-  const time = start.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return `${time} ${event.summary}`;
+  const time = `${String(start.getHours()).padStart(2, "0")}.${String(
+    start.getMinutes(),
+  ).padStart(2, "0")}`;
+  const timeLabel = document.createElement("strong");
+  timeLabel.textContent = time;
+  element.append(timeLabel, ` ${event.summary}`);
 }
 
-function visibleCalendarRange(monthDate) {
-  const firstDay = new Date(
-    monthDate.getFullYear(),
-    monthDate.getMonth(),
-    1,
-  ).getDay();
-  const firstCell = new Date(
-    monthDate.getFullYear(),
-    monthDate.getMonth(),
-    1 - firstDay,
-  );
-  const start = new Date(firstCell);
-  start.setDate(firstCell.getDate() - 1);
-  const end = new Date(firstCell);
-  end.setDate(firstCell.getDate() + 43);
+function visibleRangeStart(date) {
+  const start = new Date(date);
+  start.setDate(date.getDate() - date.getDay() - 7);
+  return start;
+}
+
+function visibleCalendarRange(date) {
+  const start = visibleRangeStart(date);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 28);
   return {
     start: dateKey(start.getFullYear(), start.getMonth(), start.getDate()),
     end: dateKey(end.getFullYear(), end.getMonth(), end.getDate()),
@@ -85,25 +87,28 @@ function visibleCalendarRange(monthDate) {
 }
 
 function renderCalendar() {
-  const year = displayedMonth.getFullYear();
-  const month = displayedMonth.getMonth();
-  monthLabel.textContent = displayedMonth.toLocaleDateString([], {
-    month: "long",
+  const firstCell = visibleRangeStart(displayedMonth);
+  const lastCell = new Date(firstCell);
+  lastCell.setDate(firstCell.getDate() + 27);
+  monthLabel.textContent = `${firstCell.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+  })} – ${lastCell.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
     year: "numeric",
-  });
-
-  const firstDay = new Date(year, month, 1).getDay();
-  const firstCell = new Date(year, month, 1 - firstDay);
+  })}`;
+  const month = displayedMonth.getMonth();
   const today = new Date();
   daysContainer.replaceChildren();
 
-  for (let weekIndex = 0; weekIndex < 6; weekIndex += 1) {
+  for (let weekIndex = 0; weekIndex < 4; weekIndex += 1) {
     const week = document.createElement("div");
     week.className = "week";
     week.setAttribute("role", "row");
     const weekDays = [];
     const dayCells = [];
-    const dayLaneCounts = Array(7).fill(0);
+    const dayBarHeights = Array(7).fill(0);
 
     for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
       const date = new Date(firstCell);
@@ -126,6 +131,7 @@ function renderCalendar() {
     }
 
     const laneEnds = [];
+    const eventBars = [];
     const eventBarLayer = document.createElement("div");
     eventBarLayer.className = "event-bar-layer";
     events.filter((event) => event.all_day || isMultiDayEvent(event))
@@ -146,36 +152,34 @@ function renderCalendar() {
         let lane = laneEnds.findIndex((lastColumn) => lastColumn < startColumn);
         if (lane === -1) lane = laneEnds.length;
         laneEnds[lane] = endColumn;
-        for (let column = startColumn; column <= endColumn; column += 1) {
-          dayLaneCounts[column] = Math.max(dayLaneCounts[column], lane + 1);
-        }
 
         const bar = document.createElement("div");
         bar.className = event.all_day
           ? "event all-day-event"
           : "event timed-multiday-event";
         if (start < weekDays[0]) bar.classList.add("continued-event");
-        if (event.all_day || start >= weekDays[0]) {
-          bar.textContent = eventLabel(event);
-        }
         bar.title = event.summary;
-        bar.style.gridColumn = `${startColumn + 1} / ${endColumn + 2}`;
-        bar.style.gridRow = String(lane + 1);
+        bar.style.left = `calc(${(startColumn / 7) * 100}% + 1px)`;
+        bar.style.width = `calc(${((endColumn - startColumn + 1) / 7) * 100}% - 2px)`;
+        bar.style.top = "0px";
+        if (event.all_day || start >= weekDays[0]) {
+          setEventLabel(bar, event);
+        }
         eventBarLayer.append(bar);
+        eventBars.push({ bar, lane, startColumn, endColumn });
       });
 
     weekDays.forEach((key, dayIndex) => {
       const cell = dayCells[dayIndex];
-      cell.style.setProperty("--event-rows", String(dayLaneCounts[dayIndex]));
       const dayEvents = timedEventsForDay(key);
       if (dayEvents.length === 0) return;
       const timedEvents = document.createElement("div");
       timedEvents.className = "timed-events";
-      timedEvents.style.gridRow = String(dayLaneCounts[dayIndex] + 2);
+      timedEvents.style.gridRow = "3";
       dayEvents.forEach((event) => {
         const item = document.createElement("div");
         item.className = "event";
-        item.textContent = eventLabel(event);
+        setEventLabel(item, event);
         item.title = event.summary;
         timedEvents.append(item);
       });
@@ -184,6 +188,32 @@ function renderCalendar() {
 
     week.append(eventBarLayer);
     daysContainer.append(week);
+    const eventGap = Number.parseFloat(
+      getComputedStyle(eventBarLayer).getPropertyValue("--event-gap"),
+    );
+    const placedBars = [];
+    eventBars
+      .sort((first, second) => first.lane - second.lane || first.startColumn - second.startColumn)
+      .forEach(({ bar, startColumn, endColumn }) => {
+        const height = bar.getBoundingClientRect().height;
+        const top = placedBars.reduce((lowestSafeTop, previous) => {
+          const overlaps = startColumn <= previous.endColumn
+            && endColumn >= previous.startColumn;
+          return overlaps
+            ? Math.max(lowestSafeTop, previous.top + previous.height + eventGap)
+            : lowestSafeTop;
+        }, 0);
+        bar.style.top = `${top}px`;
+        const bottom = top + height + eventGap;
+        placedBars.push({ startColumn, endColumn, top, height });
+        for (let column = startColumn; column <= endColumn; column += 1) {
+          dayBarHeights[column] = Math.max(dayBarHeights[column], bottom);
+        }
+      });
+    eventBarLayer.style.height = `${Math.max(...dayBarHeights)}px`;
+    dayCells.forEach((cell, dayIndex) => {
+      cell.style.setProperty("--event-bar-height", `${dayBarHeights[dayIndex]}px`);
+    });
   }
 }
 
@@ -221,3 +251,9 @@ async function loadCalendar() {
 
 renderCalendar();
 loadCalendar();
+
+let resizeFrame = 0;
+window.addEventListener("resize", () => {
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(renderCalendar);
+});
