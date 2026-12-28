@@ -1,14 +1,17 @@
 import base64
 import json
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from server import (
     CalendarConfigError,
+    KioskHandler,
     MAX_FEED_BYTES,
     _read_bounded_response,
+    build_mock_events,
     fetch_caldav_calendar,
     fetch_calendar,
     load_calendar_credentials,
@@ -228,6 +231,59 @@ END:VCALENDAR
             b"BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261228\nSUMMARY:Birthday\nEND:VEVENT\n"
         )
         self.assertEqual(events[0]["end"], "2026-12-29")
+
+
+class MockCalendarTests(unittest.TestCase):
+    def test_mock_events_cover_week_spanning_and_overlapping_cases(self):
+        events = build_mock_events(date(2026, 12, 28))
+        trip = next(event for event in events if event["summary"] == "Five-day trip")
+        weekend_stay = next(event for event in events if event["summary"] == "Weekend stay")
+        timed = next(event for event in events if event["summary"] == "Timed Event")
+        timed_multiday = next(
+            event for event in events if event["summary"] == "Multi-day timed event"
+        )
+        single = next(event for event in events if event["summary"] == "Single day")
+
+        trip_start = date.fromisoformat(trip["start"])
+        trip_last_day = date.fromisoformat(trip["end"]) - timedelta(days=1)
+        weekend_start = date.fromisoformat(weekend_stay["start"])
+        single_day = date.fromisoformat(single["start"])
+        self.assertGreater(weekend_start, trip_start)
+        self.assertLessEqual(weekend_start, trip_last_day)
+        self.assertNotEqual(trip_start.isocalendar().week, trip_last_day.isocalendar().week)
+        self.assertTrue(trip["all_day"])
+        self.assertTrue(weekend_stay["all_day"])
+        self.assertTrue(single["all_day"])
+        self.assertEqual(
+            (date.fromisoformat(single["end"]) - date.fromisoformat(single["start"])).days,
+            1,
+        )
+        self.assertEqual(date.fromisoformat(timed["start"][:10]), single_day)
+        self.assertEqual(timed["start"], f"{single_day.isoformat()}T11:00:00")
+        self.assertEqual(timed["end"], f"{single_day.isoformat()}T18:00:00")
+        self.assertFalse(timed["all_day"])
+        self.assertEqual(timed_multiday["start"], f"{trip_start.isoformat()}T11:00:00")
+        self.assertEqual(
+            timed_multiday["end"],
+            f"{(trip_start + timedelta(days=2)).isoformat()}T18:00:00",
+        )
+        self.assertFalse(timed_multiday["all_day"])
+
+    def test_mock_api_does_not_load_calendar_configuration(self):
+        handler = object.__new__(KioskHandler)
+        handler.path = "/api/events?start=2026-12-01&end=2027-01-15"
+        handler.server = Mock(mock_mode=True)
+        handler._send_json = Mock()
+        mock_events = [{"summary": "Mock event"}]
+
+        with patch("server.build_mock_events", return_value=mock_events) as build_events, patch(
+            "server.load_calendar_url"
+        ) as load_url:
+            handler._get_events()
+
+        build_events.assert_called_once_with()
+        load_url.assert_not_called()
+        handler._send_json.assert_called_once_with({"events": mock_events}, 200)
 
 
 if __name__ == "__main__":

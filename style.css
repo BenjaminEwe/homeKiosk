@@ -87,13 +87,26 @@ p {
 }
 
 .days {
-  display: contents;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.week {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-height: clamp(94px, 15vw, 150px);
+  border-top: 1px solid #293a49;
 }
 
 .day {
+  display: grid;
+  align-content: start;
+  grid-template-rows: 46px repeat(var(--event-rows), 27px) auto;
+  min-width: 0;
   min-height: clamp(94px, 15vw, 150px);
-  padding: 9px;
-  border-top: 1px solid #293a49;
   border-right: 1px solid #293a49;
 }
 
@@ -110,6 +123,7 @@ p {
   display: grid;
   width: 28px;
   height: 28px;
+  margin: 9px;
   place-items: center;
   border-radius: 50%;
   font-size: 0.85rem;
@@ -135,6 +149,35 @@ p {
   white-space: nowrap;
 }
 
+.all-day-event,
+.timed-multiday-event {
+  height: 22px;
+  margin: 5px 2px 0;
+  padding: 3px 6px;
+  line-height: 16px;
+  pointer-events: auto;
+}
+
+.continued-event {
+  border-left-color: transparent;
+}
+
+.event-bar-layer {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  left: 0;
+  display: grid;
+  grid-auto-rows: 27px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  pointer-events: none;
+}
+
+.timed-events {
+  min-width: 0;
+  padding: 0 2px;
+}
+
 @media (max-width: 700px) {
   .calendar-toolbar {
     padding: 14px 12px;
@@ -144,9 +187,21 @@ p {
     font-size: 1.1rem;
   }
 
+  .week {
+    min-height: 78px;
+  }
+
   .day {
     min-height: 78px;
-    padding: 4px;
+    grid-template-rows: 36px repeat(var(--event-rows), 27px) auto;
+  }
+
+  .day-number {
+    margin: 4px;
+  }
+
+  .event-bar-layer {
+    top: 36px;
   }
 
   .weekday {

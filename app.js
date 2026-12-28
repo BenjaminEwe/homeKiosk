@@ -15,12 +15,45 @@ function eventDateKey(value, allDay) {
   return dateKey(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
-function eventsForDay(key) {
+function timedEventsForDay(key) {
   return events.filter((event) => {
     const start = eventDateKey(event.start, event.all_day);
     const end = eventDateKey(event.end, event.all_day);
-    return event.all_day ? key >= start && key < end : key >= start && key <= end;
-  });
+    return !event.all_day && !isMultiDayEvent(event) && key >= start && key <= end;
+  }).sort(compareEventPriority);
+}
+
+function isMultiDayEvent(event) {
+  const start = eventDateKey(event.start, event.all_day);
+  const end = eventDateKey(event.end, event.all_day);
+  const duration = Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`);
+  return duration > (event.all_day ? 86400000 : 0);
+}
+
+function compareEventPriority(first, second) {
+  const durationPriority = Number(isMultiDayEvent(second)) - Number(isMultiDayEvent(first));
+  if (durationPriority !== 0) return durationPriority;
+  return first.start.localeCompare(second.start);
+}
+
+function compareEventBarPriority(first, second) {
+  const firstDay = eventDateKey(first.start, first.all_day);
+  const secondDay = eventDateKey(second.start, second.all_day);
+  const dayOrder = firstDay.localeCompare(secondDay);
+  if (dayOrder !== 0) return dayOrder;
+
+  const timeOfDay = (event) => {
+    if (event.all_day) return 0;
+    const start = new Date(event.start);
+    return (
+      start.getHours() * 3600000
+      + start.getMinutes() * 60000
+      + start.getSeconds() * 1000
+      + start.getMilliseconds()
+    );
+  };
+  return timeOfDay(first) - timeOfDay(second)
+    || Number(second.all_day) - Number(first.all_day);
 }
 
 function eventLabel(event) {
@@ -64,30 +97,93 @@ function renderCalendar() {
   const today = new Date();
   daysContainer.replaceChildren();
 
-  for (let index = 0; index < 42; index += 1) {
-    const date = new Date(firstCell);
-    date.setDate(firstCell.getDate() + index);
-    const key = dateKey(date.getFullYear(), date.getMonth(), date.getDate());
-    const cell = document.createElement("div");
-    cell.className = "day";
-    cell.setAttribute("role", "gridcell");
-    if (date.getMonth() !== month) cell.classList.add("outside-month");
-    if (date.toDateString() === today.toDateString()) cell.classList.add("today");
+  for (let weekIndex = 0; weekIndex < 6; weekIndex += 1) {
+    const week = document.createElement("div");
+    week.className = "week";
+    week.setAttribute("role", "row");
+    const weekDays = [];
+    const dayCells = [];
+    const dayLaneCounts = Array(7).fill(0);
 
-    const number = document.createElement("div");
-    number.className = "day-number";
-    number.textContent = String(date.getDate());
-    cell.append(number);
+    for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
+      const date = new Date(firstCell);
+      date.setDate(firstCell.getDate() + weekIndex * 7 + dayIndex);
+      const key = dateKey(date.getFullYear(), date.getMonth(), date.getDate());
+      const cell = document.createElement("div");
+      cell.className = "day";
+      cell.setAttribute("role", "gridcell");
+      cell.style.gridColumn = String(dayIndex + 1);
+      if (date.getMonth() !== month) cell.classList.add("outside-month");
+      if (date.toDateString() === today.toDateString()) cell.classList.add("today");
 
-    const dayEvents = eventsForDay(key);
-    dayEvents.forEach((event) => {
-      const item = document.createElement("div");
-      item.className = "event";
-      item.textContent = eventLabel(event);
-      item.title = event.summary;
-      cell.append(item);
+      const number = document.createElement("div");
+      number.className = "day-number";
+      number.textContent = String(date.getDate());
+      cell.append(number);
+      week.append(cell);
+      weekDays.push(key);
+      dayCells.push(cell);
+    }
+
+    const laneEnds = [];
+    const eventBarLayer = document.createElement("div");
+    eventBarLayer.className = "event-bar-layer";
+    events.filter((event) => event.all_day || isMultiDayEvent(event))
+      .sort(compareEventBarPriority)
+      .forEach((event) => {
+        const start = eventDateKey(event.start, event.all_day);
+        const end = eventDateKey(event.end, event.all_day);
+        const inEventRange = (key) => (
+          event.all_day ? key >= start && key < end : key >= start && key <= end
+        );
+        const startColumn = weekDays.findIndex(inEventRange);
+        if (startColumn === -1) return;
+        let endColumn = startColumn;
+        for (let column = startColumn + 1; column < weekDays.length; column += 1) {
+          if (!inEventRange(weekDays[column])) break;
+          endColumn = column;
+        }
+        let lane = laneEnds.findIndex((lastColumn) => lastColumn < startColumn);
+        if (lane === -1) lane = laneEnds.length;
+        laneEnds[lane] = endColumn;
+        for (let column = startColumn; column <= endColumn; column += 1) {
+          dayLaneCounts[column] = Math.max(dayLaneCounts[column], lane + 1);
+        }
+
+        const bar = document.createElement("div");
+        bar.className = event.all_day
+          ? "event all-day-event"
+          : "event timed-multiday-event";
+        if (start < weekDays[0]) bar.classList.add("continued-event");
+        if (event.all_day || start >= weekDays[0]) {
+          bar.textContent = eventLabel(event);
+        }
+        bar.title = event.summary;
+        bar.style.gridColumn = `${startColumn + 1} / ${endColumn + 2}`;
+        bar.style.gridRow = String(lane + 1);
+        eventBarLayer.append(bar);
+      });
+
+    weekDays.forEach((key, dayIndex) => {
+      const cell = dayCells[dayIndex];
+      cell.style.setProperty("--event-rows", String(dayLaneCounts[dayIndex]));
+      const dayEvents = timedEventsForDay(key);
+      if (dayEvents.length === 0) return;
+      const timedEvents = document.createElement("div");
+      timedEvents.className = "timed-events";
+      timedEvents.style.gridRow = String(dayLaneCounts[dayIndex] + 2);
+      dayEvents.forEach((event) => {
+        const item = document.createElement("div");
+        item.className = "event";
+        item.textContent = eventLabel(event);
+        item.title = event.summary;
+        timedEvents.append(item);
+      });
+      cell.append(timedEvents);
     });
-    daysContainer.append(cell);
+
+    week.append(eventBarLayer);
+    daysContainer.append(week);
   }
 }
 

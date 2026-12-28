@@ -23,6 +23,22 @@ py server.py
 Open `http://127.0.0.1:8000` in your browser. Do not use VS Code Live Server:
 it serves the page files but does not provide the calendar API.
 
+To preview the calendar with generated sample events instead of your configured
+calendar, run this in a separate terminal:
+
+```sh
+# Windows PowerShell
+py server.py --mock --port 8001
+
+# Debian
+python3 server.py --mock --port 8001
+```
+
+Open `http://127.0.0.1:8001`. Mock mode generates events around the current week
+and does not read `calendar.url` or `calendar.auth.json`, or contact iCloud. Use
+`Ctrl+C` in that terminal to stop it. Omitting `--mock` continues to use your
+configured calendar.
+
 For the kiosk setup, install Chromium and Cage, then launch Chromium with:
 
 ```sh

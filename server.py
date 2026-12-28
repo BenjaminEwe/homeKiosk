@@ -3,7 +3,7 @@ import argparse
 import base64
 import json
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from xml.etree import ElementTree
@@ -248,6 +248,46 @@ def parse_calendar(content):
     return sorted(events, key=lambda event: event["start"])
 
 
+def build_mock_events(today=None):
+    today = today or date.today()
+    week_start = today - timedelta(days=(today.weekday() + 1) % 7)
+    trip_start = week_start + timedelta(days=4)
+    single_day = trip_start + timedelta(days=2)
+    timed_day = single_day
+    return [
+        {
+            "summary": "Weekend stay",
+            "start": (trip_start + timedelta(days=1)).isoformat(),
+            "end": (trip_start + timedelta(days=4)).isoformat(),
+            "all_day": True,
+        },
+        {
+            "summary": "Five-day trip",
+            "start": trip_start.isoformat(),
+            "end": (trip_start + timedelta(days=5)).isoformat(),
+            "all_day": True,
+        },
+        {
+            "summary": "Timed Event",
+            "start": datetime.combine(timed_day, time(11)).isoformat(),
+            "end": datetime.combine(timed_day, time(18)).isoformat(),
+            "all_day": False,
+        },
+        {
+            "summary": "Multi-day timed event",
+            "start": datetime.combine(trip_start, time(11)).isoformat(),
+            "end": datetime.combine(trip_start + timedelta(days=2), time(18)).isoformat(),
+            "all_day": False,
+        },
+        {
+            "summary": "Single day",
+            "start": single_day.isoformat(),
+            "end": (single_day + timedelta(days=1)).isoformat(),
+            "all_day": True,
+        },
+    ]
+
+
 def fetch_calendar(url):
     url = validate_feed_url(url)
     request = Request(
@@ -366,6 +406,10 @@ class KioskHandler(BaseHTTPRequestHandler):
             self._send_json({"error": str(error)}, 400)
             return
 
+        if getattr(self.server, "mock_mode", False):
+            self._send_json({"events": build_mock_events()}, 200)
+            return
+
         try:
             url = load_calendar_url()
             if is_public_feed_path(urlsplit(url).path):
@@ -412,9 +456,16 @@ def main():
     parser = argparse.ArgumentParser(description="Serve the homeKiosk calendar.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--mock",
+        action="store_true",
+        help="serve generated sample events without loading calendar configuration",
+    )
     args = parser.parse_args()
     server = ThreadingHTTPServer((args.host, args.port), KioskHandler)
-    print(f"homeKiosk available at http://{args.host}:{args.port}")
+    server.mock_mode = args.mock
+    mode = " (mock data; calendar configuration is not used)" if args.mock else ""
+    print(f"homeKiosk available at http://{args.host}:{args.port}{mode}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
