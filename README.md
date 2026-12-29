@@ -1,1 +1,112 @@
 # homeKiosk
+
+A small, dependency-free calendar kiosk for Debian devices. It serves a static
+calendar page showing the previous week, this week, and the next two weeks.
+On shorter displays it drops the previous week, then the second and first
+upcoming weeks in that order. It imports events from a public Apple iCloud
+calendar subscription link or an authenticated private CalDAV calendar. The
+server uses Python's standard library; no virtual environment or package
+installation is required.
+
+## Run
+
+Run the server from the project directory. On Debian:
+
+```sh
+python3 server.py
+```
+
+On Windows, use PowerShell:
+
+```powershell
+py server.py
+```
+
+Open `http://127.0.0.1:8000` in your browser. Do not use VS Code Live Server:
+it serves the page files but does not provide the calendar API.
+
+To preview the calendar with generated sample events instead of your configured
+calendar, run this in a separate terminal:
+
+```sh
+# Windows PowerShell
+py server.py --mock --port 8001
+
+# Debian
+python3 server.py --mock --port 8001
+```
+
+Open `http://127.0.0.1:8001`. Mock mode generates events around the current week
+and does not read `calendar.ini` or contact iCloud. Use
+`Ctrl+C` in that terminal to stop it. Omitting `--mock` continues to use your
+configured calendar.
+
+For the kiosk setup, install Chromium and Cage, then launch Chromium with:
+
+```sh
+cage -- chromium --kiosk http://127.0.0.1:8000
+```
+
+On a headless Debian installation (without a desktop environment), configure
+the current account to start the real-data server and launch Chromium fullscreen
+under Cage on boot:
+
+```sh
+sudo bash ./scripts/setup-debian-kiosk.sh
+```
+
+Run this from the cloned project directory as the account that will own the
+kiosk; `sudo` will select that account automatically. You can also specify an
+existing account explicitly with `sudo bash ./scripts/setup-debian-kiosk.sh USER`.
+Before running it, configure `calendar.ini` as described below. The installer
+validates that file, installs Python, Chromium, and Cage, enables the real-data
+server, and configures tty1 autologin to start the fullscreen browser. Reboot
+after setup. Connect a display to the computer; “headless” here means no desktop
+environment is required, not that Cage can run without a display/DRM seat. Setup
+and runtime errors are printed with the relevant systemd service or log command.
+
+Create a `calendar.ini` file alongside `server.py`. Add one named section for
+each calendar; the server loads and combines every section:
+
+```ini
+[calendar.personal]
+type = icloud
+url = https://p107-caldav.icloud.com/your-private-calendar
+username = yourname@example.com
+password = abcd-efgh-ijkl-mnop
+
+[calendar.holidays]
+type = icloud
+url = https://p12-caldav.icloud.com/published/2/example
+username =
+password =
+```
+
+For each private CalDAV calendar, use its current private iCloud CalDAV URL and
+your Apple Account email and app-specific password. Public subscription links
+work without credentials. Section names after `calendar.` must be unique;
+`type` identifies the backend for each entry, and currently `icloud` is
+supported. The previous single `[calendar]` section is still accepted.
+
+An HTTP 403 means iCloud refused access to that calendar. Check that the URL is
+the current CalDAV URL for this account and that the account has permission to
+access the calendar; a 403 is different from an authentication failure (401).
+
+Generate an app-specific password at [account.apple.com](https://account.apple.com/)
+(two-factor authentication is required); do not use your regular Apple Account
+password. `calendar.ini` is ignored by git. The old `calendar.url` and
+`calendar.auth.json` files are no longer read; remove them after moving their
+values to `calendar.ini`. The server sends these credentials only over HTTPS to
+the configured `caldav.icloud.com` or
+`p<number>-caldav.icloud.com` host, never to the browser. It accepts public
+subscription links copied from the calendar's **Public Calendar** sharing
+option, as well as private CalDAV URLs hosted on iCloud.
+Private CalDAV queries are limited to the visible calendar grid with a small
+date padding. If a response still exceeds the 2 MiB limit, the error reports
+the exact overage when iCloud provides its response size.
+
+Run the focused tests with:
+
+```sh
+python3 -m unittest discover -s tests
+```

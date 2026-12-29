@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101923">
+  <title>Home Calendar</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="page">
+    <section class="calendar-panel" aria-label="Four-week calendar">
+      <div class="calendar-toolbar">
+        <h2 id="month-label" aria-live="polite"></h2>
+      </div>
+      <p id="status" class="status" role="status">Loading calendar…</p>
+      <div class="calendar-grid" role="grid" aria-label="Calendar dates">
+        <div class="weekday" role="columnheader">Sun</div>
+        <div class="weekday" role="columnheader">Mon</div>
+        <div class="weekday" role="columnheader">Tue</div>
+        <div class="weekday" role="columnheader">Wed</div>
+        <div class="weekday" role="columnheader">Thu</div>
+        <div class="weekday" role="columnheader">Fri</div>
+        <div class="weekday" role="columnheader">Sat</div>
+        <div id="days" class="days" role="rowgroup"></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
