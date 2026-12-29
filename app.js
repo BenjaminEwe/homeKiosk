@@ -56,18 +56,75 @@ function compareEventBarPriority(first, second) {
     || Number(second.all_day) - Number(first.all_day);
 }
 
-function setEventLabel(element, event) {
-  if (event.all_day) {
-    element.textContent = event.summary;
-    return;
-  }
-  const start = new Date(event.start);
-  const time = `${String(start.getHours()).padStart(2, "0")}.${String(
-    start.getMinutes(),
+function formatEventTime(value) {
+  const date = new Date(value);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(
+    date.getMinutes(),
   ).padStart(2, "0")}`;
-  const timeLabel = document.createElement("strong");
-  timeLabel.textContent = time;
-  element.append(timeLabel, ` ${event.summary}`);
+}
+
+function eventLabelName(event) {
+  const name = document.createElement("span");
+  name.className = "event-name";
+  name.textContent = event.summary;
+  return name;
+}
+
+function setEventLabel(element, event, key, todayKey) {
+  const label = document.createElement("div");
+  label.className = "event-label";
+  label.append(eventLabelName(event));
+  if (!event.all_day && key >= todayKey) {
+    const times = document.createElement("div");
+    times.className = "event-times";
+    const start = document.createElement("span");
+    const end = document.createElement("span");
+    start.textContent = formatEventTime(event.start);
+    end.textContent = formatEventTime(event.end);
+    times.append(start, end);
+    label.append(times);
+  }
+  element.append(label);
+}
+
+function setMultiDayEventLabel(
+  element,
+  event,
+  startColumn,
+  endColumn,
+  weekDays,
+  todayKey,
+) {
+  const label = document.createElement("div");
+  label.className = "event-label";
+  const start = eventDateKey(event.start, event.all_day);
+  const end = eventDateKey(event.end, event.all_day);
+  if (start >= weekDays[0]) label.append(eventLabelName(event));
+
+  const startVisible = start >= weekDays[startColumn] && start <= weekDays[endColumn];
+  const endVisible = end >= weekDays[startColumn] && end <= weekDays[endColumn];
+  const hasStartTime = !event.all_day && startVisible && start >= todayKey;
+  const hasEndTime = !event.all_day && endVisible && end >= todayKey;
+  if (hasStartTime || hasEndTime) {
+    const times = document.createElement("div");
+    times.className = "event-times multiday-event-times";
+    const columnCount = endColumn - startColumn + 1;
+    times.style.gridTemplateColumns = `repeat(${columnCount}, minmax(0, 1fr))`;
+    if (hasStartTime) {
+      const startTime = document.createElement("span");
+      startTime.className = "event-time-start";
+      startTime.textContent = formatEventTime(event.start);
+      times.append(startTime);
+    }
+    if (hasEndTime) {
+      const endTime = document.createElement("span");
+      endTime.className = "event-time-end";
+      endTime.textContent = formatEventTime(event.end);
+      times.append(endTime);
+    }
+    label.append(times);
+  }
+  element.append(label);
 }
 
 function visibleRangeStart(date) {
@@ -99,6 +156,7 @@ function renderCalendar() {
     const weekDays = [];
     const dayCells = [];
     const dayBarHeights = Array(7).fill(0);
+    const todayKey = dateKey(today.getFullYear(), today.getMonth(), today.getDate());
 
     for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
       const date = new Date(firstCell);
@@ -165,9 +223,7 @@ function renderCalendar() {
         bar.style.left = `calc(${(startColumn / 7) * 100}% + 1px)`;
         bar.style.width = `calc(${((endColumn - startColumn + 1) / 7) * 100}% - 2px)`;
         bar.style.top = "0px";
-        if (event.all_day || start >= weekDays[0]) {
-          setEventLabel(bar, event);
-        }
+        setMultiDayEventLabel(bar, event, startColumn, endColumn, weekDays, todayKey);
         eventBarLayer.append(bar);
         eventBars.push({ bar, lane, startColumn, endColumn });
       });
@@ -182,7 +238,7 @@ function renderCalendar() {
       dayEvents.forEach((event) => {
         const item = document.createElement("div");
         item.className = "event";
-        setEventLabel(item, event);
+        setEventLabel(item, event, key, todayKey);
         item.title = event.summary;
         timedEvents.append(item);
       });
