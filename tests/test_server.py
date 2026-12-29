@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from unittest.mock import Mock, call, patch
 
+from caldav_calendar import CalDAVRedirectHandler, fetch_events as fetch_caldav_events
 from icloud_calendar import (
     MAX_FEED_BYTES,
     _read_bounded_response,
@@ -133,6 +134,52 @@ class CalendarConfigTests(unittest.TestCase):
                     ],
                 )
 
+    def test_loads_generic_caldav_calendar_with_credentials(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.home]\n"
+                "type = caldav\n"
+                "url = http://radicale.local:5232/user/calendar/\n"
+                "username = kiosk\n"
+                "password = secret\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertEqual(
+                    load_calendar_configs(),
+                    [
+                        CalendarConfig(
+                            "home",
+                            "caldav",
+                            "http://radicale.local:5232/user/calendar/",
+                            "kiosk",
+                            "secret",
+                        )
+                    ],
+                )
+
+    def test_generic_caldav_requires_credentials_and_valid_url(self):
+        for config, message in (
+            (
+                "[calendar]\ntype = caldav\n"
+                "url = https://radicale.example/user/calendar/\n",
+                "require username and password",
+            ),
+            (
+                "[calendar]\ntype = caldav\n"
+                "url = ftp://radicale.example/user/calendar/\n"
+                "username = kiosk\npassword = secret\n",
+                "valid HTTP or HTTPS",
+            ),
+        ):
+            with self.subTest(message=message), TemporaryDirectory() as directory:
+                (Path(directory) / "calendar.ini").write_text(
+                    config, encoding="utf-8"
+                )
+                with patch("server.ROOT", Path(directory)):
+                    with self.assertRaisesRegex(CalendarConfigError, message):
+                        load_calendar_configs()
+
     def test_private_calendar_requires_username_and_password(self):
         with TemporaryDirectory() as directory:
             (Path(directory) / "calendar.ini").write_text(
@@ -181,6 +228,53 @@ class CalendarConfigTests(unittest.TestCase):
 
 
 class CalDAVFetchTests(unittest.TestCase):
+    def test_generic_caldav_sends_credentials_and_parses_calendar_data(self):
+        response_body = b"""<D:multistatus xmlns:D="DAV:"
+ xmlns:C="urn:ietf:params:xml:ns:caldav">
+  <D:response><D:propstat><D:prop><C:calendar-data>BEGIN:VCALENDAR
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20261228
+SUMMARY:Radicale event
+END:VEVENT
+END:VCALENDAR</C:calendar-data></D:prop></D:propstat></D:response>
+</D:multistatus>"""
+        with patch("caldav_calendar.build_opener") as build_opener:
+            response = (
+                build_opener.return_value.open.return_value
+                .__enter__.return_value
+            )
+            response.headers = {}
+            response.read.return_value = response_body
+            events = fetch_caldav_events(
+                "http://radicale.local:5232/user/calendar/",
+                "kiosk",
+                "secret",
+                "2026-12-01",
+                "2027-01-15",
+            )
+
+        request = build_opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.get_method(), "REPORT")
+        self.assertEqual(
+            request.get_header("Authorization"),
+            "Basic " + base64.b64encode(b"kiosk:secret").decode("ascii"),
+        )
+        self.assertEqual(events[0]["summary"], "Radicale event")
+
+    def test_generic_caldav_does_not_follow_cross_origin_redirects(self):
+        request = Mock(full_url="https://radicale.example/calendar")
+        response = Mock()
+        self.assertIsNone(
+            CalDAVRedirectHandler().redirect_request(
+                request,
+                response,
+                307,
+                "Temporary Redirect",
+                {},
+                "https://other.example/calendar",
+            )
+        )
+
     def test_sends_authenticated_report_and_parses_calendar_data(self):
         response_body = b"""<D:multistatus xmlns:D="DAV:"
  xmlns:C="urn:ietf:params:xml:ns:caldav">

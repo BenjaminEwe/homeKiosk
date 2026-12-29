@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
 
+import caldav_calendar
 import icloud_calendar
 from calendar_utils import (
     MAX_CALENDAR_RANGE_DAYS,
@@ -25,6 +26,7 @@ STATIC_FILES = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 CALENDAR_PROVIDERS = {
+    "caldav": caldav_calendar,
     "icloud": icloud_calendar,
 }
 

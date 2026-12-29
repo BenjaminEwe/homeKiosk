@@ -83,6 +83,12 @@ url = https://p12-caldav.icloud.com/published/2/example
 username =
 password =
 
+[calendar.radicale]
+type = caldav
+url = https://radicale.example/user/calendar/
+username = your-radicale-user
+password = your-radicale-password
+
 [settings]
 refresh-rate = 15
 update-interval-minutes = 30
@@ -103,23 +109,30 @@ reported in
 `homekiosk-updater.service` logs and retried. Check logs with
 `sudo journalctl -u homekiosk-updater.service`.
 
-For each private CalDAV calendar, use its current private iCloud CalDAV URL and
+For each private iCloud calendar, use its current private iCloud CalDAV URL and
 your Apple Account email and app-specific password. Public subscription links
-work without credentials. Section names after `calendar.` must be unique;
-`type` identifies the backend for each entry, and currently `icloud` is
-supported. The previous single `[calendar]` section is still accepted.
+work without credentials. To use Radicale or another CalDAV server, set
+`type = caldav`, provide the calendar's HTTP or HTTPS URL, and configure its
+username and password. HTTPS is recommended: Basic authentication sends the
+password in every request, so HTTP exposes credentials to anyone able to
+observe the network traffic. CalDAV redirects are followed only when they use
+the same origin. Section names after `calendar.` must be unique; `type`
+identifies the backend (`icloud` or `caldav`). The previous single `[calendar]`
+section is still accepted.
 
 An HTTP 403 means iCloud refused access to that calendar. Check that the URL is
 the current CalDAV URL for this account and that the account has permission to
 access the calendar; a 403 is different from an authentication failure (401).
 
-Generate an app-specific password at [account.apple.com](https://account.apple.com/)
-(two-factor authentication is required); do not use your regular Apple Account
-password. `calendar.ini` is ignored by git. The old `calendar.url` and
+For iCloud, generate an app-specific password at
+[account.apple.com](https://account.apple.com/) (two-factor authentication is
+required); do not use your regular Apple Account password. `calendar.ini` is
+ignored by git. The old `calendar.url` and
 `calendar.auth.json` files are no longer read; remove them after moving their
-values to `calendar.ini`. The server sends these credentials only over HTTPS to
-the configured `caldav.icloud.com` or
-`p<number>-caldav.icloud.com` host, never to the browser. It accepts public
+values to `calendar.ini`. For iCloud, the server sends credentials only over
+HTTPS to the configured `caldav.icloud.com` or
+`p<number>-caldav.icloud.com` host, never to the browser. Generic CalDAV
+credentials are sent only to the configured origin. It accepts public
 subscription links copied from the calendar's **Public Calendar** sharing
 option, as well as private CalDAV URLs hosted on iCloud.
 Private CalDAV queries are limited to the visible calendar grid with a small
