@@ -6,8 +6,11 @@ trap 'status=$?; printf "[homeKiosk setup] ERROR: command failed at line %s (exi
 readonly PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly SERVICE_NAME="homekiosk-server.service"
 readonly SERVER_UNIT_PATH="/etc/systemd/system/$SERVICE_NAME"
+readonly UPDATER_SERVICE_NAME="homekiosk-updater.service"
+readonly UPDATER_UNIT_PATH="/etc/systemd/system/$UPDATER_SERVICE_NAME"
 readonly GETTY_OVERRIDE="/etc/systemd/system/getty@tty1.service.d/override.conf"
 readonly SERVER_UNIT_MARKER="# Managed by homeKiosk setup-debian-kiosk.sh"
+readonly UPDATER_UNIT_MARKER="# Managed by homeKiosk setup-debian-kiosk.sh"
 readonly GETTY_OVERRIDE_MARKER="# Managed by homeKiosk setup-debian-kiosk.sh"
 readonly CURSOR_THEME_NAME="homekiosk-invisible-cursor"
 readonly CURSOR_THEME_DIR="/usr/share/icons/$CURSOR_THEME_NAME"
@@ -58,6 +61,9 @@ if [[ "$PROJECT_DIR" == *$'\n'* || "$PROJECT_DIR" == *'"'* ]]; then
 fi
 if [[ -e "$SERVER_UNIT_PATH" ]] && ! grep -Fq "$SERVER_UNIT_MARKER" "$SERVER_UNIT_PATH"; then
     fail "Refusing to overwrite the existing unmanaged service '$SERVER_UNIT_PATH'."
+fi
+if [[ -e "$UPDATER_UNIT_PATH" ]] && ! grep -Fq "$UPDATER_UNIT_MARKER" "$UPDATER_UNIT_PATH"; then
+    fail "Refusing to overwrite the existing unmanaged service '$UPDATER_UNIT_PATH'."
 fi
 if [[ -e "$GETTY_OVERRIDE" ]] && ! grep -Fq "$GETTY_OVERRIDE_MARKER" "$GETTY_OVERRIDE"; then
     fail "Refusing to overwrite the existing unmanaged getty override '$GETTY_OVERRIDE'."
@@ -119,15 +125,17 @@ if ! (
 import sys
 
 from server import load_calendar_configs
+from scripts.update_kiosk import read_update_interval
 
 try:
     load_calendar_configs()
+    read_update_interval()
 except Exception as error:
     print(f"Invalid real-calendar configuration: {error}", file=sys.stderr)
     sys.exit(1)
 PY
 ); then
-    fail "Fix the calendar configuration in '$PROJECT_DIR' before setting up the kiosk."
+    fail "Fix the calendar and update settings in '$PROJECT_DIR/calendar.ini' before setting up the kiosk."
 fi
 
 unit_quote() {
@@ -168,6 +176,26 @@ EOF
 install -o root -g root -m 0644 "$server_unit_tmp" "$SERVER_UNIT_PATH"
 rm -f -- "$server_unit_tmp"
 
+updater_unit_tmp="$(mktemp /etc/systemd/system/homekiosk-updater.service.XXXXXX)"
+cat >"$updater_unit_tmp" <<EOF
+$UPDATER_UNIT_MARKER
+[Unit]
+Description=homeKiosk automatic updater
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 $(unit_quote "$PROJECT_DIR/scripts/update_kiosk.py") --account $(unit_quote "$target_user")
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+EOF
+install -o root -g root -m 0644 "$updater_unit_tmp" "$UPDATER_UNIT_PATH"
+rm -f -- "$updater_unit_tmp"
+
 profile_file="$target_home/.bash_profile"
 profile_begin="# BEGIN homeKiosk kiosk startup (managed by setup-debian-kiosk.sh)"
 profile_end="# END homeKiosk kiosk startup"
@@ -199,9 +227,15 @@ ExecStart=-/sbin/agetty --autologin $target_user --noclear %I \${TERM}
 EOF
 
 systemctl daemon-reload
-systemctl enable --now "$SERVICE_NAME"
+systemctl enable "$SERVICE_NAME"
+systemctl restart "$SERVICE_NAME"
+systemctl enable "$UPDATER_SERVICE_NAME"
+if [[ "${HOMEKIOSK_UPDATE_IN_PROGRESS:-}" != "1" ]]; then
+    systemctl restart "$UPDATER_SERVICE_NAME"
+fi
 systemctl enable getty@tty1.service
 
 info "Setup complete. The server is enabled now; the kiosk will start on tty1 after the next reboot."
+info "Automatic updates are controlled by [settings] update-interval-minutes in calendar.ini; 0 disables them."
 info "Check server errors with: sudo journalctl -u $SERVICE_NAME"
 info "Ensure a display is connected; Cage requires a local seat/DRM device even without a desktop environment."

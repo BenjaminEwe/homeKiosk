@@ -64,6 +64,8 @@ server, and configures tty1 autologin to start the fullscreen browser. Reboot
 after setup. Connect a display to the computer; “headless” here means no desktop
 environment is required, not that Cage can run without a display/DRM seat. Setup
 and runtime errors are printed with the relevant systemd service or log command.
+The installer is safe to rerun: it refreshes the managed services, restarts the
+calendar server, and leaves the existing kiosk startup configuration in place.
 
 Create a `calendar.ini` file alongside `server.py`. Add one named section for
 each calendar; the server loads and combines every section:
@@ -83,11 +85,23 @@ password =
 
 [settings]
 refresh-rate = 15
+update-interval-minutes = 30
 ```
 
 `[settings] refresh-rate` sets how often (in minutes) the page fetches updated
 calendar data after each request finishes. Set it to `0`, or omit it, to disable
 automatic refreshing.
+
+`[settings] update-interval-minutes` controls automatic deployment checks on a
+configured Debian kiosk. When the interval elapses, the updater fetches
+`origin/main`; if it finds newer commits, it resets the checkout to
+`origin/main`, discarding local commits and changes. Setup is then rerun and
+the kiosk browser restarted. Set it to `0`, or omit it, to disable deployment
+checks. The updater uses `git reset --hard` and `git clean`, but verifies that
+`calendar.ini` is ignored and explicitly excludes it from cleanup. Failures are
+reported in
+`homekiosk-updater.service` logs and retried. Check logs with
+`sudo journalctl -u homekiosk-updater.service`.
 
 For each private CalDAV calendar, use its current private iCloud CalDAV URL and
 your Apple Account email and app-specific password. Public subscription links
