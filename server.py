@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import argparse
 import base64
+import configparser
 import json
 import re
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -84,57 +86,95 @@ class CalendarConfigError(Exception):
     pass
 
 
-def load_calendar_url():
+@dataclass(frozen=True)
+class CalendarConfig:
+    name: str
+    calendar_type: str
+    url: str
+    username: str
+    password: str
+
+
+def load_calendar_configs():
     try:
-        url = (ROOT / "calendar.url").read_text(encoding="utf-8").strip()
+        config_text = (ROOT / "calendar.ini").read_text(encoding="utf-8")
     except FileNotFoundError as error:
         raise CalendarConfigError(
-            "Calendar configuration file calendar.url is missing."
+            "Calendar configuration file calendar.ini is missing."
         ) from error
+    except UnicodeError as error:
+        raise CalendarConfigError(f"Could not read calendar.ini: {error}") from error
     except OSError as error:
-        raise CalendarConfigError(f"Could not read calendar.url: {error}") from error
-    if not url:
-        raise CalendarConfigError(
-            "Calendar configuration file calendar.url is empty."
-        )
+        raise CalendarConfigError(f"Could not read calendar.ini: {error}") from error
+
+    config = configparser.ConfigParser(interpolation=None)
     try:
-        return validate_icloud_url(url)
-    except ValueError as error:
+        config.read_string(config_text)
+    except configparser.Error as error:
         raise CalendarConfigError(
-            "calendar.url must contain a supported Apple iCloud calendar URL."
+            f"Could not parse calendar.ini: {error}"
         ) from error
-
-
-def load_calendar_credentials():
-    try:
-        credentials = json.loads(
-            (ROOT / "calendar.auth.json").read_text(encoding="utf-8")
+    calendar_sections = []
+    for section_name in config.sections():
+        if section_name.lower() == "calendar":
+            calendar_sections.append((section_name, "calendar"))
+        elif section_name.lower().startswith("calendar."):
+            name = section_name[len("calendar."):]
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+                raise CalendarConfigError(
+                    f"Invalid calendar section '[{section_name}]'. "
+                    "Use [calendar.NAME] with a simple name."
+                )
+            calendar_sections.append((section_name, name))
+    if not calendar_sections:
+        raise CalendarConfigError(
+            "calendar.ini must contain a [calendar] or [calendar.NAME] section."
         )
-    except FileNotFoundError as error:
-        raise CalendarConfigError(
-            "Private CalDAV calendars require calendar.auth.json."
-        ) from error
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
-        raise CalendarConfigError(
-            f"Could not read calendar.auth.json: {error}"
-        ) from error
 
-    if not isinstance(credentials, dict):
-        raise CalendarConfigError("calendar.auth.json must contain a JSON object.")
-    username = credentials.get("username")
-    password = credentials.get("app_specific_password")
-    if (
-        not isinstance(username, str)
-        or not username.strip()
-        or ":" in username
-        or any(ord(char) < 32 or ord(char) == 127 for char in username)
-        or not isinstance(password, str)
-        or not password.strip()
-    ):
-        raise CalendarConfigError(
-            "calendar.auth.json must include username and app_specific_password."
+    calendars = []
+    seen_names = set()
+    for section_name, name in calendar_sections:
+        if name.casefold() in seen_names:
+            raise CalendarConfigError(
+                f"Calendar name '{name}' is configured more than once."
+            )
+        seen_names.add(name.casefold())
+
+        section = config[section_name]
+        calendar_type = section.get("type", "").strip().lower()
+        if calendar_type != "icloud":
+            raise CalendarConfigError(
+                f"Unsupported calendar type '{calendar_type}' in "
+                f"[{section_name}]. Supported types: icloud."
+            )
+
+        url = section.get("url", "").strip()
+        if not url:
+            raise CalendarConfigError(
+                f"[{section_name}] must include a calendar URL."
+            )
+        try:
+            url = validate_icloud_url(url)
+        except ValueError as error:
+            raise CalendarConfigError(
+                f"[{section_name}] must include a supported Apple iCloud calendar URL."
+            ) from error
+
+        username = section.get("username", "").strip()
+        password = section.get("password", "").strip()
+        if not is_public_feed_path(urlsplit(url).path) and (
+            not username
+            or ":" in username
+            or any(ord(char) < 32 or ord(char) == 127 for char in username)
+            or not password
+        ):
+            raise CalendarConfigError(
+                f"Private calendars in [{section_name}] require username and password."
+            )
+        calendars.append(
+            CalendarConfig(name, calendar_type, url, username, password)
         )
-    return username.strip(), password.strip()
+    return calendars
 
 
 class ICloudRedirectHandler(HTTPRedirectHandler):
@@ -372,34 +412,59 @@ class KioskHandler(BaseHTTPRequestHandler):
             self._send_json({"events": build_mock_events()}, 200)
             return
 
+        calendar_name = "unknown"
         try:
-            url = load_calendar_url()
-            if is_public_feed_path(urlsplit(url).path):
-                events = fetch_calendar(url)
-            else:
-                username, password = load_calendar_credentials()
-                events = fetch_caldav_calendar(
-                    url, username, password, range_start, range_end
-                )
+            calendars = load_calendar_configs()
+            events = []
+            for calendar in calendars:
+                calendar_name = calendar.name
+                if (
+                    calendar.calendar_type == "icloud"
+                    and is_public_feed_path(urlsplit(calendar.url).path)
+                ):
+                    events.extend(fetch_calendar(calendar.url))
+                else:
+                    events.extend(
+                        fetch_caldav_calendar(
+                            calendar.url,
+                            calendar.username,
+                            calendar.password,
+                            range_start,
+                            range_end,
+                        )
+                    )
         except CalendarConfigError as error:
             self._send_json({"error": str(error)}, 503)
             return
         except HTTPError as error:
             if error.code == 401:
                 message = (
-                    "iCloud authentication failed. Check the Apple Account username "
-                    "and app-specific password in calendar.auth.json."
+                    f"iCloud authentication failed for calendar '{calendar_name}'. "
+                    "Check its username and app-specific password in calendar.ini."
+                )
+            elif error.code == 403:
+                message = (
+                    f"iCloud denied access to calendar '{calendar_name}' (HTTP 403). "
+                    "Verify that its CalDAV URL is current and that this Apple Account "
+                    "has permission to access it."
                 )
             else:
-                message = f"Could not load calendar: {error}"
+                message = f"Could not load calendar '{calendar_name}': {error}"
             self._send_json({"error": message}, 502)
             return
         except ValueError as error:
-            self._send_json({"error": str(error)}, 502)
+            self._send_json(
+                {"error": f"Could not load calendar '{calendar_name}': {error}"},
+                502,
+            )
             return
         except (URLError, TimeoutError, OSError) as error:
-            self._send_json({"error": f"Could not load calendar: {error}"}, 502)
+            self._send_json(
+                {"error": f"Could not load calendar '{calendar_name}': {error}"},
+                502,
+            )
             return
+        events.sort(key=lambda event: event["start"])
         self._send_json({"events": events}, 200)
 
     def _send_json(self, data, status):

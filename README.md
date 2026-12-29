@@ -37,7 +37,7 @@ python3 server.py --mock --port 8001
 ```
 
 Open `http://127.0.0.1:8001`. Mock mode generates events around the current week
-and does not read `calendar.url` or `calendar.auth.json`, or contact iCloud. Use
+and does not read `calendar.ini` or contact iCloud. Use
 `Ctrl+C` in that terminal to stop it. Omitting `--mock` continues to use your
 configured calendar.
 
@@ -47,21 +47,57 @@ For the kiosk setup, install Chromium and Cage, then launch Chromium with:
 cage -- chromium --kiosk http://127.0.0.1:8000
 ```
 
-Create a `calendar.url` file alongside `server.py` and put the iCloud calendar
-URL on its own line. Public subscription links work without credentials. For a
-private CalDAV calendar, create `calendar.auth.json` alongside it:
+On a headless Debian installation (without a desktop environment), configure
+the current account to start the real-data server and launch Chromium fullscreen
+under Cage on boot:
 
-```json
-{
-  "username": "your Apple Account email",
-  "app_specific_password": "xxxx-xxxx-xxxx-xxxx"
-}
+```sh
+sudo bash ./scripts/setup-debian-kiosk.sh
 ```
+
+Run this from the cloned project directory as the account that will own the
+kiosk; `sudo` will select that account automatically. You can also specify an
+existing account explicitly with `sudo bash ./scripts/setup-debian-kiosk.sh USER`.
+Before running it, configure `calendar.ini` as described below. The installer
+validates that file, installs Python, Chromium, and Cage, enables the real-data
+server, and configures tty1 autologin to start the fullscreen browser. Reboot
+after setup. Connect a display to the computer; “headless” here means no desktop
+environment is required, not that Cage can run without a display/DRM seat. Setup
+and runtime errors are printed with the relevant systemd service or log command.
+
+Create a `calendar.ini` file alongside `server.py`. Add one named section for
+each calendar; the server loads and combines every section:
+
+```ini
+[calendar.personal]
+type = icloud
+url = https://p107-caldav.icloud.com/your-private-calendar
+username = yourname@example.com
+password = abcd-efgh-ijkl-mnop
+
+[calendar.holidays]
+type = icloud
+url = https://p12-caldav.icloud.com/published/2/example
+username =
+password =
+```
+
+For each private CalDAV calendar, use its current private iCloud CalDAV URL and
+your Apple Account email and app-specific password. Public subscription links
+work without credentials. Section names after `calendar.` must be unique;
+`type` identifies the backend for each entry, and currently `icloud` is
+supported. The previous single `[calendar]` section is still accepted.
+
+An HTTP 403 means iCloud refused access to that calendar. Check that the URL is
+the current CalDAV URL for this account and that the account has permission to
+access the calendar; a 403 is different from an authentication failure (401).
 
 Generate an app-specific password at [account.apple.com](https://account.apple.com/)
 (two-factor authentication is required); do not use your regular Apple Account
-password. Both local config files are ignored by git. The server sends these
-credentials only over HTTPS to the configured `caldav.icloud.com` or
+password. `calendar.ini` is ignored by git. The old `calendar.url` and
+`calendar.auth.json` files are no longer read; remove them after moving their
+values to `calendar.ini`. The server sends these credentials only over HTTPS to
+the configured `caldav.icloud.com` or
 `p<number>-caldav.icloud.com` host, never to the browser. It accepts public
 subscription links copied from the calendar's **Public Calendar** sharing
 option, as well as private CalDAV URLs hosted on iCloud.

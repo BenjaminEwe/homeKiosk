@@ -1,12 +1,13 @@
 import base64
-import json
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 from unittest.mock import Mock, patch
 
 from server import (
+    CalendarConfig,
     CalendarConfigError,
     KioskHandler,
     MAX_FEED_BYTES,
@@ -14,8 +15,7 @@ from server import (
     build_mock_events,
     fetch_caldav_calendar,
     fetch_calendar,
-    load_calendar_credentials,
-    load_calendar_url,
+    load_calendar_configs,
     parse_calendar,
     validate_calendar_range,
     validate_feed_url,
@@ -24,17 +24,26 @@ from server import (
 
 
 class CalendarConfigTests(unittest.TestCase):
-    def test_loads_and_normalizes_url_from_file(self):
+    def test_loads_and_normalizes_url_from_config_file(self):
         with TemporaryDirectory() as directory:
-            config_file = Path(directory) / "calendar.url"
+            config_file = Path(directory) / "calendar.ini"
             config_file.write_text(
-                " webcal://p12-caldav.icloud.com/published/2/example \n",
+                "[calendar]\ntype = icloud\n"
+                "url = webcal://p12-caldav.icloud.com/published/2/example\n",
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
                 self.assertEqual(
-                    load_calendar_url(),
-                    "https://p12-caldav.icloud.com/published/2/example",
+                    load_calendar_configs(),
+                    [
+                        CalendarConfig(
+                            "calendar",
+                            "icloud",
+                            "https://p12-caldav.icloud.com/published/2/example",
+                            "",
+                            "",
+                        )
+                    ],
                 )
 
     def test_missing_config_file_has_clear_error(self):
@@ -42,30 +51,86 @@ class CalendarConfigTests(unittest.TestCase):
             "server.ROOT", Path(directory)
         ):
             with self.assertRaisesRegex(CalendarConfigError, "is missing"):
-                load_calendar_url()
+                load_calendar_configs()
 
     def test_rejects_invalid_url_in_config_file(self):
         with TemporaryDirectory() as directory:
-            (Path(directory) / "calendar.url").write_text(
-                "https://example.com/calendar", encoding="utf-8"
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar]\ntype = icloud\nurl = https://example.com/calendar\n",
+                encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
                 with self.assertRaisesRegex(CalendarConfigError, "supported Apple"):
-                    load_calendar_url()
+                    load_calendar_configs()
 
-    def test_loads_credentials_from_local_json_file(self):
-        credentials = {
-            "username": "person@example.com",
-            "app_specific_password": "abcd-efgh-ijkl-mnop",
-        }
+    def test_loads_credentials_from_local_config_file(self):
         with TemporaryDirectory() as directory:
-            (Path(directory) / "calendar.auth.json").write_text(
-                json.dumps(credentials), encoding="utf-8"
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar]\n"
+                "type = icloud\n"
+                "url = https://p107-caldav.icloud.com/foo/calendars/bar\n"
+                "username = person@example.com\n"
+                "password = abcd-efgh-%ijkl-mnop\n",
+                encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
                 self.assertEqual(
-                    load_calendar_credentials(),
-                    ("person@example.com", "abcd-efgh-ijkl-mnop"),
+                    load_calendar_configs(),
+                    [
+                        CalendarConfig(
+                            "calendar",
+                            "icloud",
+                            "https://p107-caldav.icloud.com/foo/calendars/bar",
+                            "person@example.com",
+                            "abcd-efgh-%ijkl-mnop",
+                        )
+                    ],
+                )
+
+    def test_private_calendar_requires_username_and_password(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p107-caldav.icloud.com/foo/calendars/bar\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(
+                    CalendarConfigError, "username and password"
+                ):
+                    load_calendar_configs()
+
+    def test_rejects_unknown_calendar_type(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar]\ntype = future\nurl = https://p12-caldav.icloud.com/calendar\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(
+                    CalendarConfigError, "Unsupported calendar type"
+                ):
+                    load_calendar_configs()
+
+    def test_loads_multiple_named_calendar_sections(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.home]\n"
+                "type = icloud\n"
+                "url = https://p107-caldav.icloud.com/home\n"
+                "username = person@example.com\n"
+                "password = home-password\n\n"
+                "[calendar.shared]\n"
+                "type = icloud\n"
+                "url = https://p107-caldav.icloud.com/shared\n"
+                "username = person@example.com\n"
+                "password = shared-password\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertEqual(
+                    [calendar.name for calendar in load_calendar_configs()],
+                    ["home", "shared"],
                 )
 
 
@@ -233,6 +298,89 @@ END:VCALENDAR
         self.assertEqual(events[0]["end"], "2026-12-29")
 
 
+class CalendarHandlerTests(unittest.TestCase):
+    def test_api_combines_events_from_every_configured_calendar(self):
+        handler = object.__new__(KioskHandler)
+        handler.path = "/api/events?start=2026-12-01&end=2027-01-15"
+        handler.server = Mock(mock_mode=False)
+        handler._send_json = Mock()
+        calendars = [
+            CalendarConfig(
+                "public",
+                "icloud",
+                "https://p12-caldav.icloud.com/published/2/example",
+                "",
+                "",
+            ),
+            CalendarConfig(
+                "private",
+                "icloud",
+                "https://p107-caldav.icloud.com/home",
+                "person@example.com",
+                "app-password",
+            ),
+        ]
+        public_event = {"start": "2026-12-05", "summary": "Public"}
+        private_event = {"start": "2026-12-04", "summary": "Private"}
+
+        with patch("server.load_calendar_configs", return_value=calendars), patch(
+            "server.fetch_calendar", return_value=[public_event]
+        ) as fetch_public, patch(
+            "server.fetch_caldav_calendar", return_value=[private_event]
+        ) as fetch_private:
+            handler._get_events()
+
+        fetch_public.assert_called_once_with(calendars[0].url)
+        fetch_private.assert_called_once_with(
+            calendars[1].url,
+            calendars[1].username,
+            calendars[1].password,
+            "2026-12-01",
+            "2027-01-15",
+        )
+        handler._send_json.assert_called_once_with(
+            {"events": [private_event, public_event]}, 200
+        )
+
+    def test_403_identifies_the_calendar_with_access_denied(self):
+        handler = object.__new__(KioskHandler)
+        handler.path = "/api/events?start=2026-12-01&end=2027-01-15"
+        handler.server = Mock(mock_mode=False)
+        handler._send_json = Mock()
+        calendar = CalendarConfig(
+            "family",
+            "icloud",
+            "https://p107-caldav.icloud.com/home",
+            "person@example.com",
+            "app-password",
+        )
+        forbidden = HTTPError(
+            "https://p107-caldav.icloud.com/home", 403, "Forbidden", {}, None
+        )
+
+        with patch("server.load_calendar_configs", return_value=[calendar]), patch(
+            "server.fetch_caldav_calendar", side_effect=forbidden
+        ):
+            handler._get_events()
+
+        response = handler._send_json.call_args.args[0]
+        self.assertIn("family", response["error"])
+        self.assertIn("CalDAV URL is current", response["error"])
+        handler._send_json.assert_called_once_with(response, 502)
+
+    def test_sends_json_response_body(self):
+        handler = object.__new__(KioskHandler)
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = Mock()
+
+        handler._send_json({"events": []}, 200)
+
+        handler.send_response.assert_called_once_with(200)
+        handler.wfile.write.assert_called_once_with(b'{"events": []}')
+
+
 class MockCalendarTests(unittest.TestCase):
     def test_mock_events_cover_week_spanning_and_overlapping_cases(self):
         events = build_mock_events(date(2026, 12, 28))
@@ -287,12 +435,12 @@ class MockCalendarTests(unittest.TestCase):
         mock_events = [{"summary": "Mock event"}]
 
         with patch("server.build_mock_events", return_value=mock_events) as build_events, patch(
-            "server.load_calendar_url"
-        ) as load_url:
+            "server.load_calendar_configs"
+        ) as load_config:
             handler._get_events()
 
         build_events.assert_called_once_with()
-        load_url.assert_not_called()
+        load_config.assert_not_called()
         handler._send_json.assert_called_once_with({"events": mock_events}, 200)
 
 
