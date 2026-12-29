@@ -282,8 +282,6 @@ async function loadCalendar() {
   const query = new URLSearchParams(range);
   statusMessage.classList.remove("error");
   statusMessage.textContent = "Loading calendar…";
-  events = [];
-  renderCalendar();
   try {
     const response = await fetch(`/api/events?${query}`);
     if (requestId !== calendarRequestId) return;
@@ -298,16 +296,15 @@ async function loadCalendar() {
       refreshRateMinutes = result.refresh_minutes;
     }
     if (!response.ok) throw new Error(result.error || "Could not load calendar.");
+    const eventsChanged = JSON.stringify(events) !== JSON.stringify(result.events);
     events = result.events;
     console.log(`${events.length} events loaded.`);
     statusMessage.textContent = "";
-    renderCalendar();
+    if (eventsChanged) renderCalendar();
   } catch (error) {
     if (requestId !== calendarRequestId) return;
-    events = [];
     statusMessage.textContent = error.message || "Could not load calendar.";
     statusMessage.classList.add("error");
-    renderCalendar();
   }
   if (refreshRateMinutes > 0) {
     window.setTimeout(loadCalendar, refreshRateMinutes * 60 * 1000);
