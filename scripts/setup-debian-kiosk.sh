@@ -9,6 +9,9 @@ readonly SERVER_UNIT_PATH="/etc/systemd/system/$SERVICE_NAME"
 readonly GETTY_OVERRIDE="/etc/systemd/system/getty@tty1.service.d/override.conf"
 readonly SERVER_UNIT_MARKER="# Managed by homeKiosk setup-debian-kiosk.sh"
 readonly GETTY_OVERRIDE_MARKER="# Managed by homeKiosk setup-debian-kiosk.sh"
+readonly CURSOR_THEME_NAME="homekiosk-invisible-cursor"
+readonly CURSOR_THEME_DIR="/usr/share/icons/$CURSOR_THEME_NAME"
+readonly CURSOR_THEME_MARKER="Managed by homeKiosk setup-debian-kiosk.sh"
 
 info() {
     printf '[homeKiosk setup] %s\n' "$*"
@@ -59,10 +62,55 @@ fi
 if [[ -e "$GETTY_OVERRIDE" ]] && ! grep -Fq "$GETTY_OVERRIDE_MARKER" "$GETTY_OVERRIDE"; then
     fail "Refusing to overwrite the existing unmanaged getty override '$GETTY_OVERRIDE'."
 fi
+if [[ -e "$CURSOR_THEME_DIR" ]] && ! grep -Fq "$CURSOR_THEME_MARKER" "$CURSOR_THEME_DIR/index.theme" 2>/dev/null; then
+    fail "Refusing to overwrite the existing unmanaged cursor theme '$CURSOR_THEME_DIR'."
+fi
 
-info "Installing Python, Cage, and Chromium packages."
+info "Installing Python, Cage, Chromium, and cursor-theme tools."
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 cage chromium
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 cage chromium xcursorgen
+
+info "Installing a transparent cursor theme for the kiosk."
+cursor_theme_tmp="$(mktemp -d)"
+trap 'if [[ -n "${cursor_theme_tmp:-}" ]]; then rm -rf -- "$cursor_theme_tmp"; fi' EXIT
+mkdir -p "$cursor_theme_tmp/cursors"
+python3 - "$cursor_theme_tmp/transparent.png" <<'PY'
+import struct
+import sys
+import zlib
+
+
+def chunk(kind, data):
+    return (
+        struct.pack(">I", len(data))
+        + kind
+        + data
+        + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    )
+
+
+width = height = 24
+pixels = b"".join(b"\0" + bytes(width * 4) for _ in range(height))
+png = (
+    b"\x89PNG\r\n\x1a\n"
+    + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+    + chunk(b"IDAT", zlib.compress(pixels))
+    + chunk(b"IEND", b"")
+)
+with open(sys.argv[1], "wb") as image:
+    image.write(png)
+PY
+printf '24 0 0 %s/transparent.png\n' "$cursor_theme_tmp" >"$cursor_theme_tmp/cursor.cfg"
+xcursorgen "$cursor_theme_tmp/cursor.cfg" "$cursor_theme_tmp/cursors/left_ptr"
+xcursorgen "$cursor_theme_tmp/cursor.cfg" "$cursor_theme_tmp/cursors/default"
+printf '[Icon Theme]\nName=%s\nComment=%s\n' \
+    "$CURSOR_THEME_NAME" "$CURSOR_THEME_MARKER" >"$cursor_theme_tmp/index.theme"
+install -d -o root -g root -m 0755 "$CURSOR_THEME_DIR/cursors"
+install -o root -g root -m 0644 "$cursor_theme_tmp/index.theme" "$CURSOR_THEME_DIR/index.theme"
+install -o root -g root -m 0644 "$cursor_theme_tmp/cursors/left_ptr" "$CURSOR_THEME_DIR/cursors/left_ptr"
+install -o root -g root -m 0644 "$cursor_theme_tmp/cursors/default" "$CURSOR_THEME_DIR/cursors/default"
+rm -rf -- "$cursor_theme_tmp"
+cursor_theme_tmp=""
 
 info "Checking the real calendar configuration without displaying credentials."
 if ! (

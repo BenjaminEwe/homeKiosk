@@ -41,8 +41,10 @@ then
 fi
 
 printf '[homeKiosk kiosk] Starting Chromium fullscreen in Cage.\n'
-if cage -- chromium --kiosk --no-first-run --no-default-browser-check "$SERVER_URL"; then
-    fail "Cage/Chromium exited unexpectedly."
+if XCURSOR_THEME=homekiosk-invisible-cursor \
+    cage -- chromium --kiosk --no-first-run --no-default-browser-check \
+    --ozone-platform=wayland --disable-gpu "$SERVER_URL"; then
+        fail "Cage/Chromium exited unexpectedly."
 else
     status=$?
     fail "Cage/Chromium failed with exit status $status."
