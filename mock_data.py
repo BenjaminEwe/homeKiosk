@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta
 
 def build_mock_events(today=None):
     today = today or date.today()
-    week_start = today - timedelta(days=(today.weekday() + 1) % 7)
+    week_start = today - timedelta(days=today.weekday())
     trip_start = week_start + timedelta(days=4)
     single_day = trip_start + timedelta(days=2)
     timed_day = single_day

@@ -1,9 +1,9 @@
-const monthLabel = document.querySelector("#month-label");
 const daysContainer = document.querySelector("#days");
 const statusMessage = document.querySelector("#status");
 let displayedMonth = new Date();
 let events = [];
 let calendarRequestId = 0;
+let refreshRateMinutes = 0;
 
 function dateKey(year, month, day) {
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -72,7 +72,7 @@ function setEventLabel(element, event) {
 
 function visibleRangeStart(date) {
   const start = new Date(date);
-  start.setDate(date.getDate() - date.getDay() - 7);
+  start.setDate(date.getDate() - ((date.getDay() + 6) % 7) - 7);
   return start;
 }
 
@@ -88,16 +88,6 @@ function visibleCalendarRange(date) {
 
 function renderCalendar() {
   const firstCell = visibleRangeStart(displayedMonth);
-  const lastCell = new Date(firstCell);
-  lastCell.setDate(firstCell.getDate() + 27);
-  monthLabel.textContent = `${firstCell.toLocaleDateString([], {
-    month: "short",
-    day: "numeric",
-  })} – ${lastCell.toLocaleDateString([], {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  })}`;
   const month = displayedMonth.getMonth();
   const today = new Date();
   daysContainer.replaceChildren();
@@ -121,10 +111,23 @@ function renderCalendar() {
       if (date.getMonth() !== month) cell.classList.add("outside-month");
       if (date.toDateString() === today.toDateString()) cell.classList.add("today");
 
+      const header = document.createElement("div");
+      header.className = "day-header";
+      if ((weekIndex === 0 && dayIndex === 0) || date.getDate() === 1) {
+        header.classList.add("has-month");
+      }
+
       const number = document.createElement("div");
       number.className = "day-number";
       number.textContent = String(date.getDate());
-      cell.append(number);
+      header.append(number);
+      if (header.classList.contains("has-month")) {
+        const monthName = document.createElement("span");
+        monthName.className = "month-name";
+        monthName.textContent = date.toLocaleDateString([], { month: "long" });
+        header.append(monthName);
+      }
+      cell.append(header);
       week.append(cell);
       weekDays.push(key);
       dayCells.push(cell);
@@ -235,6 +238,9 @@ async function loadCalendar() {
     }
     const result = await response.json();
     if (requestId !== calendarRequestId) return;
+    if (Number.isInteger(result.refresh_minutes) && result.refresh_minutes >= 0) {
+      refreshRateMinutes = result.refresh_minutes;
+    }
     if (!response.ok) throw new Error(result.error || "Could not load calendar.");
     events = result.events;
     console.log(`${events.length} events loaded.`);
@@ -246,6 +252,9 @@ async function loadCalendar() {
     statusMessage.textContent = error.message || "Could not load calendar.";
     statusMessage.classList.add("error");
     renderCalendar();
+  }
+  if (refreshRateMinutes > 0) {
+    window.setTimeout(loadCalendar, refreshRateMinutes * 60 * 1000);
   }
 }
 

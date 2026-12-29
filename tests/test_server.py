@@ -4,26 +4,72 @@ from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
+from icloud_calendar import (
+    MAX_FEED_BYTES,
+    _read_bounded_response,
+    fetch_calendar,
+    fetch_caldav_calendar,
+    parse_calendar,
+    validate_feed_url,
+    validate_icloud_url,
+)
 from server import (
     CalendarConfig,
     CalendarConfigError,
     KioskHandler,
-    MAX_FEED_BYTES,
-    _read_bounded_response,
     build_mock_events,
-    fetch_caldav_calendar,
-    fetch_calendar,
+    load_calendar_configuration,
     load_calendar_configs,
-    parse_calendar,
     validate_calendar_range,
-    validate_feed_url,
-    validate_icloud_url,
 )
 
 
 class CalendarConfigTests(unittest.TestCase):
+    def test_refresh_rate_defaults_to_zero_and_can_be_configured(self):
+        with TemporaryDirectory() as directory:
+            config_file = Path(directory) / "calendar.ini"
+            config_file.write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[settings]\nrefresh-rate = 15\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertEqual(load_calendar_configuration()[1], 15)
+
+            config_file.write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[settings]\nrefresh-rate = 0\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertEqual(load_calendar_configuration()[1], 0)
+
+            config_file.write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertEqual(load_calendar_configuration()[1], 0)
+
+    def test_rejects_invalid_refresh_rate(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[settings]\nrefresh-rate = -1\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(
+                    CalendarConfigError, "non-negative integer"
+                ):
+                    load_calendar_configuration()
+
     def test_loads_and_normalizes_url_from_config_file(self):
         with TemporaryDirectory() as directory:
             config_file = Path(directory) / "calendar.ini"
@@ -145,7 +191,7 @@ SUMMARY:Private event
 END:VEVENT
 END:VCALENDAR</C:calendar-data></D:prop></D:propstat></D:response>
 </D:multistatus>"""
-        with patch("server.build_opener") as build_opener:
+        with patch("icloud_calendar.build_opener") as build_opener:
             response = (
                 build_opener.return_value.open.return_value
                 .__enter__.return_value
@@ -218,7 +264,7 @@ class FeedUrlTests(unittest.TestCase):
         )
 
     def test_fetch_uses_normalized_webcal_url(self):
-        with patch("server.build_opener") as build_opener:
+        with patch("icloud_calendar.build_opener") as build_opener:
             response = build_opener.return_value.open.return_value.__enter__.return_value
             response.read.return_value = b""
             self.assertEqual(
@@ -323,23 +369,34 @@ class CalendarHandlerTests(unittest.TestCase):
         public_event = {"start": "2026-12-05", "summary": "Public"}
         private_event = {"start": "2026-12-04", "summary": "Private"}
 
-        with patch("server.load_calendar_configs", return_value=calendars), patch(
-            "server.fetch_calendar", return_value=[public_event]
-        ) as fetch_public, patch(
-            "server.fetch_caldav_calendar", return_value=[private_event]
-        ) as fetch_private:
+        with patch(
+            "server.load_calendar_configuration", return_value=(calendars, 15)
+        ), patch(
+            "server.icloud_calendar.fetch_events",
+            side_effect=[[public_event], [private_event]],
+        ) as fetch_events:
             handler._get_events()
 
-        fetch_public.assert_called_once_with(calendars[0].url)
-        fetch_private.assert_called_once_with(
-            calendars[1].url,
-            calendars[1].username,
-            calendars[1].password,
-            "2026-12-01",
-            "2027-01-15",
+        fetch_events.assert_has_calls(
+            [
+                call(
+                    calendars[0].url,
+                    calendars[0].username,
+                    calendars[0].password,
+                    "2026-12-01",
+                    "2027-01-15",
+                ),
+                call(
+                    calendars[1].url,
+                    calendars[1].username,
+                    calendars[1].password,
+                    "2026-12-01",
+                    "2027-01-15",
+                ),
+            ]
         )
         handler._send_json.assert_called_once_with(
-            {"events": [private_event, public_event]}, 200
+            {"events": [private_event, public_event], "refresh_minutes": 15}, 200
         )
 
     def test_403_identifies_the_calendar_with_access_denied(self):
@@ -357,14 +414,17 @@ class CalendarHandlerTests(unittest.TestCase):
         forbidden = HTTPError(
             "https://p107-caldav.icloud.com/home", 403, "Forbidden", {}, None
         )
-
-        with patch("server.load_calendar_configs", return_value=[calendar]), patch(
-            "server.fetch_caldav_calendar", side_effect=forbidden
+        with patch(
+            "server.load_calendar_configuration", return_value=([calendar], 10)
+        ), patch(
+            "server.icloud_calendar.fetch_caldav_calendar",
+            side_effect=forbidden,
         ):
             handler._get_events()
 
         response = handler._send_json.call_args.args[0]
         self.assertIn("family", response["error"])
+        self.assertEqual(response["refresh_minutes"], 10)
         self.assertIn("CalDAV URL is current", response["error"])
         handler._send_json.assert_called_once_with(response, 502)
 
@@ -396,6 +456,7 @@ class MockCalendarTests(unittest.TestCase):
         trip_last_day = date.fromisoformat(trip["end"]) - timedelta(days=1)
         weekend_start = date.fromisoformat(weekend_stay["start"])
         single_day = date.fromisoformat(single["start"])
+        self.assertEqual(trip_start.weekday(), 4)
         self.assertGreater(weekend_start, trip_start)
         self.assertLessEqual(weekend_start, trip_last_day)
         self.assertNotEqual(trip_start.isocalendar().week, trip_last_day.isocalendar().week)
@@ -434,14 +495,16 @@ class MockCalendarTests(unittest.TestCase):
         handler._send_json = Mock()
         mock_events = [{"summary": "Mock event"}]
 
-        with patch("server.build_mock_events", return_value=mock_events) as build_events, patch(
-            "server.load_calendar_configs"
-        ) as load_config:
+        with patch(
+            "server.build_mock_events", return_value=mock_events
+        ) as build_events, patch("server.load_calendar_configuration") as load_config:
             handler._get_events()
 
         build_events.assert_called_once_with()
         load_config.assert_not_called()
-        handler._send_json.assert_called_once_with({"events": mock_events}, 200)
+        handler._send_json.assert_called_once_with(
+            {"events": mock_events, "refresh_minutes": 0}, 200
+        )
 
 
 if __name__ == "__main__":

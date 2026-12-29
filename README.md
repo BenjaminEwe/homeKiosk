@@ -80,7 +80,14 @@ type = icloud
 url = https://p12-caldav.icloud.com/published/2/example
 username =
 password =
+
+[settings]
+refresh-rate = 15
 ```
+
+`[settings] refresh-rate` sets how often (in minutes) the page fetches updated
+calendar data after each request finishes. Set it to `0`, or omit it, to disable
+automatic refreshing.
 
 For each private CalDAV calendar, use its current private iCloud CalDAV URL and
 your Apple Account email and app-specific password. Public subscription links
