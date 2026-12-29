@@ -90,6 +90,14 @@ unit_quote() {
     printf '"%s"' "$value"
 }
 
+unit_path() {
+    local value="$1"
+    value="${value//\\/\\\\}"
+    value="${value// /\\x20}"
+    value="${value//%/%%}"
+    printf '%s' "$value"
+}
+
 server_unit_tmp="$(mktemp /etc/systemd/system/homekiosk-server.service.XXXXXX)"
 cat >"$server_unit_tmp" <<EOF
 $SERVER_UNIT_MARKER
@@ -101,7 +109,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=$target_user
-WorkingDirectory=$(unit_quote "$PROJECT_DIR")
+WorkingDirectory=$(unit_path "$PROJECT_DIR")
 ExecStart=/usr/bin/python3 $(unit_quote "$PROJECT_DIR/server.py") --host 127.0.0.1 --port 8000
 Restart=on-failure
 RestartSec=5
