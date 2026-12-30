@@ -1,12 +1,18 @@
 import base64
+import json
 import unittest
 from datetime import date, timedelta
+from http.server import ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
+from urllib.request import urlopen as request_urlopen
 from unittest.mock import Mock, call, patch
 
 from caldav_calendar import CalDAVRedirectHandler, fetch_events as fetch_caldav_events
+from holiday_calendar import calendar_url as holiday_calendar_url
+from holiday_calendar import fetch_events as fetch_holiday_events
 from icloud_calendar import (
     MAX_FEED_BYTES,
     _read_bounded_response,
@@ -250,6 +256,57 @@ class CalendarConfigTests(unittest.TestCase):
                         )
                     ],
                 )
+
+    def test_loads_holiday_calendar_from_locale_without_a_url(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.holidays]\n"
+                "type = holiday\n"
+                "locale = danish\n"
+                "language = da\n"
+                "color = green\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                calendar = load_calendar_configs()[0]
+
+        self.assertEqual(calendar.calendar_type, "holiday")
+        self.assertEqual(calendar.url, holiday_calendar_url("danish", "da"))
+        self.assertEqual(calendar.color, "green")
+
+    def test_holiday_calendar_language_defaults_to_english(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.holidays]\ntype = holiday\nlocale = danish\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                calendar = load_calendar_configs()[0]
+
+        self.assertEqual(calendar.url, holiday_calendar_url("danish"))
+
+    def test_holiday_calendar_requires_a_valid_locale(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.holidays]\ntype = holiday\nlocale = ../danish\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(CalendarConfigError, "holiday locale"):
+                    load_calendar_configs()
+
+    def test_holiday_calendar_rejects_invalid_language(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.holidays]\n"
+                "type = holiday\n"
+                "locale = danish\n"
+                "language = ../da\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(CalendarConfigError, "language"):
+                    load_calendar_configs()
 
     def test_generic_caldav_requires_credentials_and_valid_url(self):
         for config, message in (
@@ -584,6 +641,99 @@ END:VCALENDAR
             b"BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261228\nSUMMARY:Birthday\nEND:VEVENT\n"
         )
         self.assertEqual(events[0]["end"], "2026-12-29")
+
+
+class HolidayCalendarTests(unittest.TestCase):
+    def test_fetches_google_holiday_feed_and_filters_to_requested_dates(self):
+        feed = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20261231
+SUMMARY:Previous day
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20270101
+SUMMARY:Nytårsdag
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20270103
+SUMMARY:Outside end
+END:VEVENT
+END:VCALENDAR
+""".encode("utf-8")
+        with patch("holiday_calendar.urlopen") as urlopen:
+            response = urlopen.return_value.__enter__.return_value
+            response.headers = {}
+            response.read.return_value = feed
+            events = fetch_holiday_events(
+                holiday_calendar_url("danish", "da"),
+                "",
+                "",
+                "2027-01-01",
+                "2027-01-03",
+            )
+
+        request = urlopen.call_args.args[0]
+        self.assertEqual(
+            request.full_url,
+            "https://calendar.google.com/calendar/ical/"
+            "da.danish.official%23holiday%40group.v.calendar.google.com/"
+            "public/basic.ics",
+        )
+        self.assertEqual(
+            events,
+            [
+                {
+                    "summary": "Nytårsdag",
+                    "start": "2027-01-01",
+                    "end": "2027-01-02",
+                    "all_day": True,
+                }
+            ],
+        )
+
+    def test_api_uses_configured_holiday_language_and_color(self):
+        feed = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20270101
+SUMMARY:Nytårsdag
+END:VEVENT
+END:VCALENDAR
+""".encode("utf-8")
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.holiday]\n"
+                "type = holiday\n"
+                "locale = danish\n"
+                "language = da\n"
+                "color = yellow\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)), patch(
+                "holiday_calendar.urlopen"
+            ) as urlopen:
+                response = urlopen.return_value.__enter__.return_value
+                response.headers = {}
+                response.read.return_value = feed
+                mock_server = ThreadingHTTPServer(
+                    ("127.0.0.1", 0), KioskHandler
+                )
+                thread = Thread(target=mock_server.serve_forever)
+                thread.start()
+                try:
+                    with request_urlopen(
+                        f"http://127.0.0.1:{mock_server.server_port}/api/events"
+                        "?start=2027-01-01&end=2027-01-08"
+                    ) as api_response:
+                        result = json.loads(api_response.read())
+                finally:
+                    mock_server.shutdown()
+                    thread.join()
+                    mock_server.server_close()
+
+        event = result["events"][0]
+        self.assertEqual(event["summary"], "Nytårsdag")
+        self.assertEqual(event["color"], "yellow")
+        self.assertIn("da.danish.official", urlopen.call_args.args[0].full_url)
 
 
 class CalendarHandlerTests(unittest.TestCase):

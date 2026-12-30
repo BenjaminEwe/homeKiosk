@@ -80,10 +80,10 @@ username = yourname@example.com
 password = abcd-efgh-ijkl-mnop
 
 [calendar.holidays]
-type = icloud
-url = https://p12-caldav.icloud.com/published/2/example
-username =
-password =
+type = holiday
+locale = danish
+language = da
+color = green
 
 [calendar.radicale]
 type = caldav
@@ -119,6 +119,15 @@ with multiple people get diagonal stripes in their colors. Set
 before the original title. Colors may be standard CSS color names or hex values.
 The older `color-COLOR = prefix, prefix` form remains supported.
 
+Holiday calendars use Google's public holiday feeds and need no URL or
+credentials. Set `type = holiday` and provide `locale` as the locale name used
+in the Google holiday calendar ID; for example, `danish` selects Denmark's
+official holidays. Set `language` to a two- or three-letter Google Calendar
+language code, such as `da`, to localize holiday names. It defaults to `en`.
+See the [Google holiday calendar list](https://gist.github.com/dhoeric/76bd1c15168ee0ee61ad3bf1730dcb65)
+for available locale names. You can set `color` to style all holidays from
+that calendar.
+
 `[settings] refresh-rate` sets how often (in minutes) the page fetches updated
 calendar data after each request finishes. Set it to `0`, or omit it, to disable
 automatic refreshing.
@@ -152,8 +161,9 @@ username and password. HTTPS is recommended: Basic authentication sends the
 password in every request, so HTTP exposes credentials to anyone able to
 observe the network traffic. CalDAV redirects are followed only when they use
 the same origin. Section names after `calendar.` must be unique; `type`
-identifies the backend (`icloud` or `caldav`). The previous single `[calendar]`
-section is still accepted.
+identifies the backend (`icloud`, `caldav`, or `holiday`). Holiday sections use
+`locale` instead of `url`; the previous single `[calendar]` section is still
+accepted.
 
 An HTTP 403 means iCloud refused access to that calendar. Check that the URL is
 the current CalDAV URL for this account and that the account has permission to

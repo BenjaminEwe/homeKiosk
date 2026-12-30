@@ -10,6 +10,7 @@ from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
 
 import caldav_calendar
+import holiday_calendar
 import icloud_calendar
 from calendar_utils import (
     MAX_CALENDAR_RANGE_DAYS,
@@ -27,6 +28,7 @@ STATIC_FILES = {
 }
 CALENDAR_PROVIDERS = {
     "caldav": caldav_calendar,
+    "holiday": holiday_calendar,
     "icloud": icloud_calendar,
 }
 CALENDAR_COLOR_PATTERN = re.compile(
@@ -147,17 +149,31 @@ def load_calendar_configuration():
                 f"[{section_name}]. Supported types: {supported_types}."
             )
 
-        url = section.get("url", "").strip()
-        if not url:
-            raise CalendarConfigError(
-                f"[{section_name}] must include a calendar URL."
-            )
         username = section.get("username", "").strip()
         password = section.get("password", "").strip()
-        try:
-            url = provider.validate_config(section_name, url, username, password)
-        except ValueError as error:
-            raise CalendarConfigError(str(error)) from error
+        if calendar_type == "holiday":
+            holiday_locale = section.get("locale", "").strip()
+            holiday_language = section.get("language", "en").strip()
+            try:
+                url = provider.calendar_url(
+                    holiday_locale, holiday_language
+                )
+            except ValueError as error:
+                raise CalendarConfigError(
+                    f"[{section_name}] {error}"
+                ) from error
+        else:
+            url = section.get("url", "").strip()
+            if not url:
+                raise CalendarConfigError(
+                    f"[{section_name}] must include a calendar URL."
+                )
+            try:
+                url = provider.validate_config(
+                    section_name, url, username, password
+                )
+            except ValueError as error:
+                raise CalendarConfigError(str(error)) from error
         color = section.get("color", "").strip()
         if color and not CALENDAR_COLOR_PATTERN.fullmatch(color):
             raise CalendarConfigError(
