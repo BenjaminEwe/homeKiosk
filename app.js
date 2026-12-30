@@ -41,6 +41,12 @@ function eventDateKey(value, allDay) {
   return dateKey(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
+function shiftDateKey(key, days) {
+  const date = new Date(`${key}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 function timedEventsForDay(key) {
   return events.filter((event) => {
     const start = eventDateKey(event.start, event.all_day);
@@ -142,10 +148,27 @@ function setMultiDayEventLabel(
   label.className = "event-label";
   const start = eventDateKey(event.start, event.all_day);
   const end = eventDateKey(event.end, event.all_day);
-  if (start >= weekDays[0]) label.append(eventLabelName(event));
-
+  const lastEventDay = event.all_day ? shiftDateKey(end, -1) : end;
   const startVisible = start >= weekDays[startColumn] && start <= weekDays[endColumn];
-  const endVisible = end >= weekDays[startColumn] && end <= weekDays[endColumn];
+  const endVisible = lastEventDay >= weekDays[startColumn]
+    && lastEventDay <= weekDays[endColumn];
+  const titleLine = document.createElement("div");
+  titleLine.className = "event-title-line";
+  if (start < weekDays[startColumn]) {
+    const continuation = document.createElement("span");
+    continuation.className = "event-continuation";
+    continuation.textContent = "‹";
+    titleLine.append(continuation);
+  }
+  titleLine.append(eventLabelName(event));
+  if (lastEventDay > weekDays[endColumn]) {
+    const continuation = document.createElement("span");
+    continuation.className = "event-continuation";
+    continuation.textContent = "›";
+    titleLine.append(continuation);
+  }
+  label.append(titleLine);
+
   const hasStartTime = !event.all_day && startVisible && start >= todayKey;
   const hasEndTime = !event.all_day && endVisible && end >= todayKey;
   if (hasStartTime || hasEndTime) {
@@ -283,7 +306,7 @@ function renderCalendar() {
         bar.className = event.all_day
           ? "event all-day-event"
           : "event timed-multiday-event";
-        if (start < weekDays[0]) bar.classList.add("continued-event");
+        if (start < weekDays[startColumn]) bar.classList.add("continued-event");
         bar.title = event.summary;
         setEventColor(bar, event);
         bar.style.left = `calc(${(startColumn / 7) * 100}% + 1px)`;
