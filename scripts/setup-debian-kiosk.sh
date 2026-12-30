@@ -74,7 +74,7 @@ fi
 
 info "Installing Python, Cage, Chromium, and cursor-theme tools."
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 cage chromium xcursorgen
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 cage chromium x11-apps
 
 info "Installing a transparent cursor theme for the kiosk."
 cursor_theme_tmp="$(mktemp -d)"
