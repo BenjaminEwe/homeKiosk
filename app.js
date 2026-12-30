@@ -70,6 +70,23 @@ function eventLabelName(event) {
   return name;
 }
 
+function setEventColor(element, event) {
+  if (Array.isArray(event.colors) && event.colors.length > 1) {
+    const stripes = event.colors
+      .map((color, index) => {
+        const start = index * 8;
+        const end = start + 8;
+        return `color-mix(in srgb, ${color} 28%, #203d3b) ${start}px ${end}px`;
+      })
+      .join(", ");
+    element.style.backgroundImage = `repeating-linear-gradient(135deg, ${stripes})`;
+    element.style.setProperty("--event-color", event.colors[0]);
+    return;
+  }
+  const color = event.color || event.colors?.[0];
+  if (color) element.style.setProperty("--event-color", color);
+}
+
 function setEventLabel(element, event, key, todayKey) {
   const label = document.createElement("div");
   label.className = "event-label";
@@ -220,6 +237,7 @@ function renderCalendar() {
           : "event timed-multiday-event";
         if (start < weekDays[0]) bar.classList.add("continued-event");
         bar.title = event.summary;
+        setEventColor(bar, event);
         bar.style.left = `calc(${(startColumn / 7) * 100}% + 1px)`;
         bar.style.width = `calc(${((endColumn - startColumn + 1) / 7) * 100}% - 2px)`;
         bar.style.top = "0px";
@@ -238,6 +256,7 @@ function renderCalendar() {
       dayEvents.forEach((event) => {
         const item = document.createElement("div");
         item.className = "event";
+        setEventColor(item, event);
         setEventLabel(item, event, key, todayKey);
         item.title = event.summary;
         timedEvents.append(item);

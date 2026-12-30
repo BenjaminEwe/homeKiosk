@@ -20,6 +20,8 @@ from server import (
     CalendarConfig,
     CalendarConfigError,
     KioskHandler,
+    PersonConfig,
+    apply_calendar_colors,
     build_mock_events,
     load_calendar_configuration,
     load_calendar_configs,
@@ -56,6 +58,16 @@ class CalendarConfigTests(unittest.TestCase):
             )
             with patch("server.ROOT", Path(directory)):
                 self.assertEqual(load_calendar_configuration()[1], 0)
+                self.assertTrue(load_calendar_configuration()[2])
+
+            config_file.write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[settings]\nstrip-person-prefixes = false\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertFalse(load_calendar_configuration()[2])
 
     def test_rejects_invalid_refresh_rate(self):
         with TemporaryDirectory() as directory:
@@ -69,6 +81,18 @@ class CalendarConfigTests(unittest.TestCase):
                 with self.assertRaisesRegex(
                     CalendarConfigError, "non-negative integer"
                 ):
+                    load_calendar_configuration()
+
+    def test_rejects_invalid_person_prefix_setting(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[settings]\nstrip-person-prefixes = sometimes\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(CalendarConfigError, "boolean"):
                     load_calendar_configuration()
 
     def test_loads_and_normalizes_url_from_config_file(self):
@@ -225,6 +249,61 @@ class CalendarConfigTests(unittest.TestCase):
                     [calendar.name for calendar in load_calendar_configs()],
                     ["home", "shared"],
                 )
+
+    def test_loads_calendar_wide_and_prefix_colors(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.family]\n"
+                "type = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "color = green\n"
+                "color-red = Dad, John\n"
+                "color-blue = Mom, Jane\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                calendar = load_calendar_configs()[0]
+
+        self.assertEqual(calendar.color, "green")
+        self.assertEqual(
+            calendar.prefix_colors,
+            (("Dad", "red"), ("John", "red"), ("Mom", "blue"), ("Jane", "blue")),
+        )
+
+    def test_loads_person_color_emoji_and_prefixes(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.family]\n"
+                "type = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "person-dad = red | 👨 | Dad, Father, John\n"
+                "person-mom = blue | 👩 | Mom, Mother, Jane\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                calendars, _, strip_prefixes = load_calendar_configuration()
+
+        self.assertTrue(strip_prefixes)
+        self.assertEqual(
+            calendars[0].people,
+            (
+                PersonConfig("red", "👨", ("Dad", "Father", "John")),
+                PersonConfig("blue", "👩", ("Mom", "Mother", "Jane")),
+            ),
+        )
+
+    def test_rejects_invalid_calendar_color(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar]\n"
+                "type = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "color = red; background: blue\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(CalendarConfigError, "CSS color"):
+                    load_calendar_configs()
 
 
 class CalDAVFetchTests(unittest.TestCase):
@@ -439,6 +518,131 @@ END:VCALENDAR
 
 
 class CalendarHandlerTests(unittest.TestCase):
+    def test_replaces_multiple_person_prefixes_and_keeps_striping_colors(self):
+        calendar = CalendarConfig(
+            "family",
+            "icloud",
+            "https://p12-caldav.icloud.com/published/2/example",
+            "",
+            "",
+            people=(
+                PersonConfig("red", "👨", ("Dad", "Father", "S")),
+                PersonConfig("blue", "👩", ("Mom", "Mother", "K")),
+            ),
+        )
+        events = apply_calendar_colors(
+            [
+                {"summary": "Mom and dad shopping"},
+                {"summary": "S + K skiing"},
+                {"summary": "Mommy shopping"},
+            ],
+            calendar,
+        )
+
+        self.assertEqual(events[0]["summary"], "👩 👨 Shopping")
+        self.assertEqual(events[0]["colors"], ["blue", "red"])
+        self.assertEqual(events[1]["summary"], "👨 👩 Skiing")
+        self.assertEqual(events[1]["colors"], ["red", "blue"])
+        self.assertEqual(events[2]["summary"], "Mommy shopping")
+        self.assertNotIn("color", events[2])
+
+    def test_person_prefix_stripping_can_be_disabled(self):
+        calendar = CalendarConfig(
+            "family",
+            "icloud",
+            "https://p12-caldav.icloud.com/published/2/example",
+            "",
+            "",
+            people=(
+                PersonConfig("red", "👨", ("Dad",)),
+                PersonConfig("blue", "👩", ("Mom",)),
+            ),
+        )
+
+        event = apply_calendar_colors(
+            [{"summary": "Mom and dad shopping"}],
+            calendar,
+            strip_person_prefixes=False,
+        )[0]
+
+        self.assertEqual(event["summary"], "👩 👨 Mom and dad shopping")
+        self.assertEqual(event["colors"], ["blue", "red"])
+
+    def test_api_uses_configured_person_prefix_stripping_setting(self):
+        handler = object.__new__(KioskHandler)
+        handler.path = "/api/events?start=2026-12-01&end=2027-01-15"
+        handler.server = Mock(mock_mode=False)
+        handler._send_json = Mock()
+        calendar = CalendarConfig(
+            "family",
+            "icloud",
+            "https://p12-caldav.icloud.com/published/2/example",
+            "",
+            "",
+            people=(PersonConfig("blue", "👩", ("Mom",)),),
+        )
+        with patch(
+            "server.load_calendar_configuration", return_value=([calendar], 0, False)
+        ), patch(
+            "server.icloud_calendar.fetch_events",
+            return_value=[{"start": "2026-12-01", "summary": "Mom shopping"}],
+        ):
+            handler._get_events()
+
+        self.assertEqual(
+            handler._send_json.call_args.args[0]["events"][0]["summary"],
+            "👩 Mom shopping",
+        )
+
+    def test_applies_calendar_and_prefix_colors_to_event_titles(self):
+        handler = object.__new__(KioskHandler)
+        handler.path = "/api/events?start=2026-12-01&end=2027-01-15"
+        handler.server = Mock(mock_mode=False)
+        handler._send_json = Mock()
+        calendar = CalendarConfig(
+            "family",
+            "icloud",
+            "https://p12-caldav.icloud.com/published/2/example",
+            "",
+            "",
+            "green",
+            (("John", "red"), ("John Smith", "blue")),
+        )
+        source_events = [
+            {"start": "2026-12-01", "summary": "John swimming"},
+            {"start": "2026-12-02", "summary": "Johnathan swimming"},
+            {"start": "2026-12-03", "summary": "jOHN Smith dinner"},
+        ]
+        with patch(
+            "server.load_calendar_configuration", return_value=([calendar], 0, True)
+        ), patch(
+            "server.icloud_calendar.fetch_events", return_value=source_events
+        ):
+            handler._get_events()
+
+        events = handler._send_json.call_args.args[0]["events"]
+        self.assertEqual(
+            events,
+            [
+                {
+                    "start": "2026-12-01",
+                    "summary": "John swimming",
+                    "color": "red",
+                },
+                {
+                    "start": "2026-12-02",
+                    "summary": "Johnathan swimming",
+                    "color": "green",
+                },
+                {
+                    "start": "2026-12-03",
+                    "summary": "jOHN Smith dinner",
+                    "color": "blue",
+                },
+            ],
+        )
+        self.assertEqual(source_events[0]["summary"], "John swimming")
+
     def test_api_combines_events_from_every_configured_calendar(self):
         handler = object.__new__(KioskHandler)
         handler.path = "/api/events?start=2026-12-01&end=2027-01-15"
@@ -464,7 +668,7 @@ class CalendarHandlerTests(unittest.TestCase):
         private_event = {"start": "2026-12-04", "summary": "Private"}
 
         with patch(
-            "server.load_calendar_configuration", return_value=(calendars, 15)
+            "server.load_calendar_configuration", return_value=(calendars, 15, True)
         ), patch(
             "server.icloud_calendar.fetch_events",
             side_effect=[[public_event], [private_event]],
@@ -509,7 +713,7 @@ class CalendarHandlerTests(unittest.TestCase):
             "https://p107-caldav.icloud.com/home", 403, "Forbidden", {}, None
         )
         with patch(
-            "server.load_calendar_configuration", return_value=([calendar], 10)
+            "server.load_calendar_configuration", return_value=([calendar], 10, True)
         ), patch(
             "server.icloud_calendar.fetch_caldav_calendar",
             side_effect=forbidden,

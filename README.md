@@ -88,11 +88,31 @@ type = caldav
 url = https://radicale.example/user/calendar/
 username = your-radicale-user
 password = your-radicale-password
+color = green
+
+[calendar.family]
+type = icloud
+url = https://p107-caldav.icloud.com/your-private-calendar
+username = yourname@example.com
+password = abcd-efgh-ijkl-mnop
+person-dad = red | 👨 | Dad, John, Father
+person-mom = blue | 👩 | Mom, Jane, Mother
 
 [settings]
 refresh-rate = 15
 update-interval-minutes = 30
+strip-person-prefixes = true
 ```
+
+Set `color` to color every event in a calendar. Define a person with
+`person-NAME = color | emoji | prefix, prefix`; the prefixes identify that
+person at the start of event titles. Person matching is case-insensitive, uses
+the longest matching prefix, and supports multiple people joined by “and”, “&”,
+“+”, or commas. Their names are replaced by their emojis by default, and events
+with multiple people get diagonal stripes in their colors. Set
+`[settings] strip-person-prefixes = false` to keep the names and add the emojis
+before the original title. Colors may be standard CSS color names or hex values.
+The older `color-COLOR = prefix, prefix` form remains supported.
 
 `[settings] refresh-rate` sets how often (in minutes) the page fetches updated
 calendar data after each request finishes. Set it to `0`, or omit it, to disable

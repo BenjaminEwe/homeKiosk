@@ -178,9 +178,9 @@ p {
   min-height: calc(var(--event-lane-height) - 2px);
   margin: 0 1px;
   padding: 2px 3px;
-  border-left: 3px solid #7fd0b1;
+  border-left: 3px solid var(--event-color, #7fd0b1);
   border-radius: 3px;
-  background: #203d3b;
+  background: color-mix(in srgb, var(--event-color, #203d3b) 28%, #203d3b);
   color: #d7f6e8;
   font-size: clamp(0.75rem, 1.6vh, 0.95rem);
   line-height: 1.15;

@@ -29,10 +29,21 @@ CALENDAR_PROVIDERS = {
     "caldav": caldav_calendar,
     "icloud": icloud_calendar,
 }
+CALENDAR_COLOR_PATTERN = re.compile(
+    r"(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|[a-z]+)",
+    re.IGNORECASE,
+)
 
 
 class CalendarConfigError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class PersonConfig:
+    color: str
+    emoji: str
+    prefixes: tuple
 
 
 @dataclass(frozen=True)
@@ -42,6 +53,9 @@ class CalendarConfig:
     url: str
     username: str
     password: str
+    color: str = ""
+    prefix_colors: tuple = ()
+    people: tuple = ()
 
 
 def load_calendar_configuration():
@@ -69,6 +83,14 @@ def load_calendar_configuration():
             "[settings] refresh-rate must be a non-negative integer number of minutes."
         )
     refresh_minutes = int(refresh_rate)
+    try:
+        strip_person_prefixes = config.getboolean(
+            "settings", "strip-person-prefixes", fallback=True
+        )
+    except ValueError as error:
+        raise CalendarConfigError(
+            "[settings] strip-person-prefixes must be a boolean value."
+        ) from error
 
     calendar_sections = []
     for section_name in config.sections():
@@ -117,14 +139,168 @@ def load_calendar_configuration():
             url = provider.validate_config(section_name, url, username, password)
         except ValueError as error:
             raise CalendarConfigError(str(error)) from error
+        color = section.get("color", "").strip()
+        if color and not CALENDAR_COLOR_PATTERN.fullmatch(color):
+            raise CalendarConfigError(
+                f"[{section_name}] color must be a CSS color name or hex value."
+            )
+        prefix_colors = []
+        for option, value in section.items():
+            if not option.startswith("color-"):
+                continue
+            prefix_color = option[len("color-"):].strip()
+            if not CALENDAR_COLOR_PATTERN.fullmatch(prefix_color):
+                raise CalendarConfigError(
+                    f"[{section_name}] '{option}' must use a CSS color name "
+                    "or hex value."
+                )
+            prefixes = [prefix.strip() for prefix in value.split(",")]
+            if not prefixes or any(not prefix for prefix in prefixes):
+                raise CalendarConfigError(
+                    f"[{section_name}] '{option}' must contain comma-separated "
+                    "event title prefixes."
+                )
+            prefix_colors.extend(
+                (prefix, prefix_color) for prefix in prefixes
+            )
+        people = []
+        for option, value in section.items():
+            if not option.startswith("person-"):
+                continue
+            person_name = option[len("person-"):]
+            if not re.fullmatch(r"[a-z0-9_-]+", person_name):
+                raise CalendarConfigError(
+                    f"[{section_name}] '{option}' must use a simple person name."
+                )
+            person_fields = [field.strip() for field in value.split("|", 2)]
+            if len(person_fields) != 3 or any(not field for field in person_fields):
+                raise CalendarConfigError(
+                    f"[{section_name}] '{option}' must be "
+                    "'color | emoji | prefix, prefix'."
+                )
+            person_color, person_emoji, prefix_value = person_fields
+            if not CALENDAR_COLOR_PATTERN.fullmatch(person_color):
+                raise CalendarConfigError(
+                    f"[{section_name}] '{option}' must use a CSS color name "
+                    "or hex value."
+                )
+            prefixes = tuple(prefix.strip() for prefix in prefix_value.split(","))
+            if any(not prefix for prefix in prefixes):
+                raise CalendarConfigError(
+                    f"[{section_name}] '{option}' must contain comma-separated "
+                    "event title prefixes."
+                )
+            people.append(PersonConfig(person_color, person_emoji, prefixes))
         calendars.append(
-            CalendarConfig(name, calendar_type, url, username, password)
+            CalendarConfig(
+                name,
+                calendar_type,
+                url,
+                username,
+                password,
+                color,
+                tuple(prefix_colors),
+                tuple(people),
+            )
         )
-    return calendars, refresh_minutes
+    return calendars, refresh_minutes, strip_person_prefixes
 
 
 def load_calendar_configs():
     return load_calendar_configuration()[0]
+
+
+def _match_person_prefix(summary, start, people):
+    candidates = sorted(
+        (
+            (prefix, person)
+            for person in people
+            for prefix in person.prefixes
+        ),
+        key=lambda candidate: len(candidate[0]),
+        reverse=True,
+    )
+    for prefix, person in candidates:
+        end = start + len(prefix)
+        if (
+            summary[start:end].casefold() == prefix.casefold()
+            and (
+                end == len(summary)
+                or not (summary[end].isalnum() or summary[end] == "_")
+            )
+        ):
+            return person, end
+    return None
+
+
+def _match_people_at_title_start(summary, people):
+    matched_people = []
+    cursor = 0
+    while True:
+        while cursor < len(summary) and summary[cursor].isspace():
+            cursor += 1
+        match = _match_person_prefix(summary, cursor, people)
+        if match is None:
+            break
+        person, cursor = match
+        if person not in matched_people:
+            matched_people.append(person)
+
+        connector = re.match(
+            r"\s*(?:and\b|[+&,]|og)\s*", summary[cursor:], re.IGNORECASE
+        )
+        if connector is None:
+            break
+        next_cursor = cursor + connector.end()
+        if _match_person_prefix(summary, next_cursor, people) is None:
+            break
+        cursor = next_cursor
+    return matched_people, cursor
+
+
+def apply_calendar_colors(events, calendar, strip_person_prefixes=True):
+    prefix_colors = sorted(
+        calendar.prefix_colors, key=lambda rule: len(rule[0]), reverse=True
+    )
+    colored_events = []
+    for event in events:
+        colored_event = dict(event)
+        summary = colored_event.get("summary", "")
+        matched_people, matched_end = _match_people_at_title_start(
+            summary, calendar.people
+        )
+        if matched_people:
+            emojis = [person.emoji for person in matched_people]
+            colors = [person.color for person in matched_people]
+            if len(colors) == 1:
+                colored_event["color"] = colors[0]
+            else:
+                colored_event["colors"] = colors
+            if strip_person_prefixes:
+                remainder = summary[matched_end:].lstrip()
+                colored_event["summary"] = " ".join(emojis)
+                if remainder:
+                    remainder = remainder[0].upper() + remainder[1:]
+                    colored_event["summary"] += f" {remainder}"
+            else:
+                colored_event["summary"] = f"{' '.join(emojis)} {summary}"
+            colored_events.append(colored_event)
+            continue
+        for prefix, color in prefix_colors:
+            if (
+                summary.casefold().startswith(prefix.casefold())
+                and (
+                    len(summary) == len(prefix)
+                    or summary[len(prefix)].isspace()
+                )
+            ):
+                colored_event["color"] = color
+                break
+        else:
+            if calendar.color:
+                colored_event["color"] = calendar.color
+        colored_events.append(colored_event)
+    return colored_events
 
 
 class KioskHandler(BaseHTTPRequestHandler):
@@ -163,18 +339,24 @@ class KioskHandler(BaseHTTPRequestHandler):
         calendar_name = "unknown"
         refresh_minutes = 0
         try:
-            calendars, refresh_minutes = load_calendar_configuration()
+            calendars, refresh_minutes, strip_person_prefixes = (
+                load_calendar_configuration()
+            )
             events = []
             for calendar in calendars:
                 calendar_name = calendar.name
                 provider = CALENDAR_PROVIDERS[calendar.calendar_type]
                 events.extend(
-                    provider.fetch_events(
-                        calendar.url,
-                        calendar.username,
-                        calendar.password,
-                        range_start,
-                        range_end,
+                    apply_calendar_colors(
+                        provider.fetch_events(
+                            calendar.url,
+                            calendar.username,
+                            calendar.password,
+                            range_start,
+                            range_end,
+                        ),
+                        calendar,
+                        strip_person_prefixes,
                     )
                 )
         except CalendarConfigError as error:
