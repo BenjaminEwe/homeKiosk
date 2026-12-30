@@ -10,10 +10,23 @@ let calendarLocale = "";
 function renderWeekdayHeaders() {
   weekdayHeaders.forEach((header, index) => {
     const date = new Date(Date.UTC(2023, 0, 2 + index));
-    header.textContent = date.toLocaleDateString(calendarLocale || undefined, {
+    const locale = calendarLocale || undefined;
+    const capitalize = (name) => {
+      const [firstCharacter, ...remainingCharacters] = Array.from(name);
+      return `${firstCharacter.toLocaleUpperCase(locale)}${remainingCharacters.join("")}`;
+    };
+    const fullName = capitalize(date.toLocaleDateString(locale, {
+      weekday: "long",
+      timeZone: "UTC",
+    }));
+    const shortName = capitalize(date.toLocaleDateString(locale, {
       weekday: "short",
       timeZone: "UTC",
-    });
+    }));
+    header.textContent = fullName;
+    if (header.scrollWidth > header.clientWidth) {
+      header.textContent = shortName.endsWith(".") ? shortName : `${shortName}.`;
+    }
   });
 }
 
@@ -364,5 +377,8 @@ loadCalendar();
 let resizeFrame = 0;
 window.addEventListener("resize", () => {
   cancelAnimationFrame(resizeFrame);
-  resizeFrame = requestAnimationFrame(renderCalendar);
+  resizeFrame = requestAnimationFrame(() => {
+    renderWeekdayHeaders();
+    renderCalendar();
+  });
 });

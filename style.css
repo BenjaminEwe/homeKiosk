@@ -119,12 +119,14 @@ p {
 }
 
 .weekday {
+  min-width: 0;
+  overflow: hidden;
   padding: 6px 4px;
   color: var(--muted-text);
-  text-align: center;
+  text-align: left;
   font-size: 0.78rem;
   font-weight: 700;
-  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .days {
