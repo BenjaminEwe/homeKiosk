@@ -206,7 +206,7 @@ def _read_bounded_response(response, description):
     return content
 
 
-def fetch_calendar(url):
+def fetch_calendar(url, start=None, end=None):
     url = validate_feed_url(url)
     request = Request(
         url,
@@ -219,7 +219,16 @@ def fetch_calendar(url):
         request, timeout=FETCH_TIMEOUT
     ) as response:
         content = _read_bounded_response(response, "Calendar feed")
-    return parse_calendar(content)
+    events = parse_calendar(content)
+    if start is None or end is None:
+        return events
+    validate_calendar_range(start, end)
+    return [
+        event
+        for event in events
+        if event["start"][:10] < end
+        and event["end"][:10] > start
+    ]
 
 
 def fetch_caldav_calendar(url, username, app_specific_password, start, end):
@@ -272,7 +281,7 @@ def fetch_caldav_calendar(url, username, app_specific_password, start, end):
 def fetch_events(url, username, password, start, end):
     try:
         if is_public_feed_path(urlsplit(url).path):
-            return fetch_calendar(url)
+            return fetch_calendar(url, start, end)
         return fetch_caldav_calendar(url, username, password, start, end)
     except HTTPError as error:
         if error.code == 401:

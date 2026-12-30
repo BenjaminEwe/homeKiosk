@@ -54,7 +54,15 @@ class UpdateCycleTests(unittest.TestCase):
                 call("kiosk", "rev-parse", "HEAD", capture_output=True),
                 call("kiosk", "rev-parse", "origin/main", capture_output=True),
                 call("kiosk", "check-ignore", "-q", "--", "calendar.ini"),
-                call("kiosk", "clean", "-fd", "-e", "/calendar.ini"),
+                call(
+                    "kiosk",
+                    "clean",
+                    "-fd",
+                    "-e",
+                    "/calendar.ini",
+                    "-e",
+                    "/.homekiosk-update-pending",
+                ),
                 call("kiosk", "reset", "--hard", "origin/main"),
                 call("kiosk", "rev-parse", "HEAD", capture_output=True),
             ],
@@ -77,11 +85,40 @@ class UpdateCycleTests(unittest.TestCase):
             CompletedProcess([], 0, stdout="same\n"),
             CompletedProcess([], 0, stdout="same\n"),
         ]
-        with patch.object(
+        with TemporaryDirectory() as directory, patch.object(
+            update_kiosk, "PENDING_SETUP_MARKER", Path(directory) / "pending"
+        ), patch.object(
             update_kiosk, "git_as_account", side_effect=output
         ), patch("scripts.update_kiosk.subprocess.run") as run:
             self.assertFalse(update_kiosk.update_once("kiosk"))
         run.assert_not_called()
+
+    def test_retries_setup_when_marker_is_pending_at_current_commit(self):
+        output = [
+            None,
+            CompletedProcess([], 0, stdout="same\n"),
+            CompletedProcess([], 0, stdout="same\n"),
+        ]
+        with TemporaryDirectory() as directory:
+            marker = Path(directory) / "pending"
+            marker.write_text("pending\n")
+            with patch.object(
+                update_kiosk, "PENDING_SETUP_MARKER", marker
+            ), patch.object(
+                update_kiosk, "git_as_account", side_effect=output
+            ), patch.object(
+                update_kiosk, "SETUP_SCRIPT", Path("setup.sh")
+            ), patch("scripts.update_kiosk.subprocess.run") as run:
+                self.assertTrue(update_kiosk.update_once("kiosk"))
+
+            self.assertFalse(marker.exists())
+            self.assertEqual(
+                [entry.args[0] for entry in run.call_args_list],
+                [
+                    ["bash", "setup.sh", "kiosk"],
+                    ["systemctl", "restart", "getty@tty1.service"],
+                ],
+            )
 
     def test_preserves_calendar_ini_if_it_is_not_ignored(self):
         output = [

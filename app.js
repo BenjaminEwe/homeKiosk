@@ -222,6 +222,145 @@ function isoWeekNumber(date) {
   return Math.ceil(((thursday - yearStart) / 86400000 + 1) / 7);
 }
 
+function createDayHeader(date, key, weekIndex, dayIndex) {
+  const header = document.createElement("div");
+  header.className = "day-header";
+  if ((weekIndex === 0 && dayIndex === 0) || date.getDate() === 1) {
+    header.classList.add("has-month");
+  }
+
+  const number = document.createElement("div");
+  number.className = "day-number";
+  number.textContent = header.classList.contains("has-month")
+    ? `${date.getDate()}.`
+    : String(date.getDate());
+  header.append(number);
+
+  if (header.classList.contains("has-month")) {
+    const monthName = document.createElement("span");
+    monthName.className = "month-name";
+    monthName.textContent = capitalizeName(date.toLocaleDateString(
+      calendarLocale || undefined,
+      { month: "long" },
+    ));
+    header.append(monthName);
+  }
+
+  const birthdayGroups = new Map();
+  birthdays
+    .filter((birthday) => birthday.date === key)
+    .forEach((birthday) => {
+      const ageGroup = birthdayGroups.get(birthday.age) || [];
+      ageGroup.push(birthday);
+      birthdayGroups.set(birthday.age, ageGroup);
+    });
+
+  if (birthdayGroups.size > 0) header.classList.add("has-birthday");
+  birthdayGroups.forEach((ageGroup, age) => {
+    const indicator = document.createElement("span");
+    indicator.className = "birthday-indicator";
+    indicator.setAttribute("role", "img");
+    const emojiGroup = document.createElement("span");
+    emojiGroup.className = "birthday-emojis";
+    emojiGroup.textContent = ageGroup.map((birthday) => birthday.emoji).join(" ");
+    const ageLabel = document.createElement("span");
+    ageLabel.className = "birthday-age";
+    ageLabel.textContent = String(age);
+    indicator.append(emojiGroup, ageLabel);
+    const names = ageGroup.map((birthday) => birthday.name).join(", ");
+    indicator.title = `Birthday: ${names}, turning ${age}`;
+    indicator.setAttribute("aria-label", `Birthday: ${names}, turning ${age}`);
+    header.append(indicator);
+  });
+  return header;
+}
+
+function renderTimedEvents(dayCells, weekDays, todayKey) {
+  weekDays.forEach((key, dayIndex) => {
+    const dayEvents = timedEventsForDay(key);
+    if (dayEvents.length === 0) return;
+    const timedEvents = document.createElement("div");
+    timedEvents.className = "timed-events";
+    timedEvents.style.gridRow = "3";
+    dayEvents.forEach((event) => {
+      const item = document.createElement("div");
+      item.className = "event";
+      setEventColor(item, event);
+      setEventLabel(item, event, key, todayKey);
+      item.title = event.summary;
+      timedEvents.append(item);
+    });
+    dayCells[dayIndex].append(timedEvents);
+  });
+}
+
+function renderEventBars(week, weekDays, todayKey) {
+  const laneEnds = [];
+  const eventBars = [];
+  const eventBarLayer = document.createElement("div");
+  eventBarLayer.className = "event-bar-layer";
+  events.filter((event) => event.all_day || isMultiDayEvent(event))
+    .sort(compareEventBarPriority)
+    .forEach((event) => {
+      const start = eventDateKey(event.start, event.all_day);
+      const end = eventDateKey(event.end, event.all_day);
+      const inEventRange = (key) => (
+        event.all_day ? key >= start && key < end : key >= start && key <= end
+      );
+      const startColumn = weekDays.findIndex(inEventRange);
+      if (startColumn === -1) return;
+      let endColumn = startColumn;
+      for (let column = startColumn + 1; column < weekDays.length; column += 1) {
+        if (!inEventRange(weekDays[column])) break;
+        endColumn = column;
+      }
+      let lane = laneEnds.findIndex((lastColumn) => lastColumn < startColumn);
+      if (lane === -1) lane = laneEnds.length;
+      laneEnds[lane] = endColumn;
+
+      const bar = document.createElement("div");
+      bar.className = event.all_day
+        ? "event all-day-event"
+        : "event timed-multiday-event";
+      if (start < weekDays[startColumn]) bar.classList.add("continued-event");
+      bar.title = event.summary;
+      setEventColor(bar, event);
+      bar.style.left = `calc(${(startColumn / 7) * 100}% + 1px)`;
+      bar.style.width = `calc(${((endColumn - startColumn + 1) / 7) * 100}% - 2px)`;
+      bar.style.top = "0px";
+      setMultiDayEventLabel(bar, event, startColumn, endColumn, weekDays, todayKey);
+      eventBarLayer.append(bar);
+      eventBars.push({ bar, lane, startColumn, endColumn });
+    });
+  week.append(eventBarLayer);
+
+  const dayBarHeights = Array(7).fill(0);
+  const eventGap = Number.parseFloat(
+    getComputedStyle(eventBarLayer).getPropertyValue("--event-gap"),
+  );
+  const placedBars = [];
+  eventBars
+    .sort((first, second) => first.lane - second.lane || first.startColumn - second.startColumn)
+    .forEach(({ bar, startColumn, endColumn }) => {
+      const height = bar.getBoundingClientRect().height;
+      const top = placedBars.reduce((lowestSafeTop, previous) => {
+        const overlaps = startColumn <= previous.endColumn
+          && endColumn >= previous.startColumn;
+        return overlaps
+          ? Math.max(lowestSafeTop, previous.top + previous.height + eventGap)
+          : lowestSafeTop;
+      }, 0);
+      bar.style.top = `${top}px`;
+      const bottom = top + height + eventGap;
+      placedBars.push({ startColumn, endColumn, top, height });
+      for (let column = startColumn; column <= endColumn; column += 1) {
+        dayBarHeights[column] = Math.max(dayBarHeights[column], bottom);
+      }
+    });
+  eventBarLayer.style.height = `${Math.max(...dayBarHeights)}px`;
+  return dayBarHeights;
+}
+
 function renderCalendar() {
   const firstCell = visibleRangeStart(displayedMonth);
   const month = displayedMonth.getMonth();
@@ -243,7 +382,6 @@ function renderCalendar() {
     }
     const weekDays = [];
     const dayCells = [];
-    const dayBarHeights = Array(7).fill(0);
     const todayKey = dateKey(today.getFullYear(), today.getMonth(), today.getDate());
 
     for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
@@ -256,144 +394,15 @@ function renderCalendar() {
       cell.style.gridColumn = String(dayIndex + (showWeekNumbers ? 2 : 1));
       if (date.getMonth() !== month) cell.classList.add("outside-month");
       if (date.toDateString() === today.toDateString()) cell.classList.add("today");
-
-      const header = document.createElement("div");
-      header.className = "day-header";
-      if ((weekIndex === 0 && dayIndex === 0) || date.getDate() === 1) {
-        header.classList.add("has-month");
-      }
-
-      const number = document.createElement("div");
-      number.className = "day-number";
-      number.textContent = header.classList.contains("has-month")
-        ? `${date.getDate()}.`
-        : String(date.getDate());
-      header.append(number);
-      if (header.classList.contains("has-month")) {
-        const monthName = document.createElement("span");
-        monthName.className = "month-name";
-        monthName.textContent = capitalizeName(date.toLocaleDateString(
-          calendarLocale || undefined,
-          { month: "long" },
-        ));
-        header.append(monthName);
-      }
-      const birthdayGroups = new Map();
-      birthdays
-        .filter((birthday) => birthday.date === key)
-        .forEach((birthday) => {
-          const ageGroup = birthdayGroups.get(birthday.age) || [];
-          ageGroup.push(birthday);
-          birthdayGroups.set(birthday.age, ageGroup);
-        });
-      if (birthdayGroups.size > 0) header.classList.add("has-birthday");
-      birthdayGroups.forEach((ageGroup, age) => {
-        const indicator = document.createElement("span");
-        indicator.className = "birthday-indicator";
-        indicator.setAttribute("role", "img");
-        const emojis = ageGroup.map((birthday) => birthday.emoji).join(" ");
-        const emojiGroup = document.createElement("span");
-        emojiGroup.className = "birthday-emojis";
-        emojiGroup.textContent = emojis;
-        const ageLabel = document.createElement("span");
-        ageLabel.className = "birthday-age";
-        ageLabel.textContent = String(age);
-        indicator.append(emojiGroup, ageLabel);
-        const names = ageGroup.map((birthday) => birthday.name).join(", ");
-        indicator.title = `Birthday: ${names}, turning ${age}`;
-        indicator.setAttribute(
-          "aria-label",
-          `Birthday: ${names}, turning ${age}`,
-        );
-        header.append(indicator);
-      });
-      cell.append(header);
+      cell.append(createDayHeader(date, key, weekIndex, dayIndex));
       week.append(cell);
       weekDays.push(key);
       dayCells.push(cell);
     }
 
-    const laneEnds = [];
-    const eventBars = [];
-    const eventBarLayer = document.createElement("div");
-    eventBarLayer.className = "event-bar-layer";
-    events.filter((event) => event.all_day || isMultiDayEvent(event))
-      .sort(compareEventBarPriority)
-      .forEach((event) => {
-        const start = eventDateKey(event.start, event.all_day);
-        const end = eventDateKey(event.end, event.all_day);
-        const inEventRange = (key) => (
-          event.all_day ? key >= start && key < end : key >= start && key <= end
-        );
-        const startColumn = weekDays.findIndex(inEventRange);
-        if (startColumn === -1) return;
-        let endColumn = startColumn;
-        for (let column = startColumn + 1; column < weekDays.length; column += 1) {
-          if (!inEventRange(weekDays[column])) break;
-          endColumn = column;
-        }
-        let lane = laneEnds.findIndex((lastColumn) => lastColumn < startColumn);
-        if (lane === -1) lane = laneEnds.length;
-        laneEnds[lane] = endColumn;
-
-        const bar = document.createElement("div");
-        bar.className = event.all_day
-          ? "event all-day-event"
-          : "event timed-multiday-event";
-        if (start < weekDays[startColumn]) bar.classList.add("continued-event");
-        bar.title = event.summary;
-        setEventColor(bar, event);
-        bar.style.left = `calc(${(startColumn / 7) * 100}% + 1px)`;
-        bar.style.width = `calc(${((endColumn - startColumn + 1) / 7) * 100}% - 2px)`;
-        bar.style.top = "0px";
-        setMultiDayEventLabel(bar, event, startColumn, endColumn, weekDays, todayKey);
-        eventBarLayer.append(bar);
-        eventBars.push({ bar, lane, startColumn, endColumn });
-      });
-
-    weekDays.forEach((key, dayIndex) => {
-      const cell = dayCells[dayIndex];
-      const dayEvents = timedEventsForDay(key);
-      if (dayEvents.length === 0) return;
-      const timedEvents = document.createElement("div");
-      timedEvents.className = "timed-events";
-      timedEvents.style.gridRow = "3";
-      dayEvents.forEach((event) => {
-        const item = document.createElement("div");
-        item.className = "event";
-        setEventColor(item, event);
-        setEventLabel(item, event, key, todayKey);
-        item.title = event.summary;
-        timedEvents.append(item);
-      });
-      cell.append(timedEvents);
-    });
-
-    week.append(eventBarLayer);
+    renderTimedEvents(dayCells, weekDays, todayKey);
     daysContainer.append(week);
-    const eventGap = Number.parseFloat(
-      getComputedStyle(eventBarLayer).getPropertyValue("--event-gap"),
-    );
-    const placedBars = [];
-    eventBars
-      .sort((first, second) => first.lane - second.lane || first.startColumn - second.startColumn)
-      .forEach(({ bar, startColumn, endColumn }) => {
-        const height = bar.getBoundingClientRect().height;
-        const top = placedBars.reduce((lowestSafeTop, previous) => {
-          const overlaps = startColumn <= previous.endColumn
-            && endColumn >= previous.startColumn;
-          return overlaps
-            ? Math.max(lowestSafeTop, previous.top + previous.height + eventGap)
-            : lowestSafeTop;
-        }, 0);
-        bar.style.top = `${top}px`;
-        const bottom = top + height + eventGap;
-        placedBars.push({ startColumn, endColumn, top, height });
-        for (let column = startColumn; column <= endColumn; column += 1) {
-          dayBarHeights[column] = Math.max(dayBarHeights[column], bottom);
-        }
-      });
-    eventBarLayer.style.height = `${Math.max(...dayBarHeights)}px`;
+    const dayBarHeights = renderEventBars(week, weekDays, todayKey);
     dayCells.forEach((cell, dayIndex) => {
       cell.style.setProperty("--event-bar-height", `${dayBarHeights[dayIndex]}px`);
     });

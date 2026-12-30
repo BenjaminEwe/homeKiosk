@@ -10,6 +10,7 @@ from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 SETUP_SCRIPT = PROJECT_DIR / "scripts" / "setup-debian-kiosk.sh"
+PENDING_SETUP_MARKER = PROJECT_DIR / ".homekiosk-update-pending"
 POLL_WHEN_DISABLED_SECONDS = 60
 
 
@@ -52,32 +53,8 @@ def git_as_account(account, *arguments, capture_output=False):
     )
 
 
-def update_once(account):
-    print("[homeKiosk updater] Fetching origin/main.", flush=True)
-    git_as_account(account, "fetch", "origin", "main")
-    current = git_as_account(
-        account, "rev-parse", "HEAD", capture_output=True
-    ).stdout.strip()
-    remote = git_as_account(
-        account, "rev-parse", "origin/main", capture_output=True
-    ).stdout.strip()
-    if current == remote:
-        print("[homeKiosk updater] Already up to date.", flush=True)
-        return False
-
-    print(
-        "[homeKiosk updater] New commits found; discarding local changes.",
-        flush=True,
-    )
-    git_as_account(account, "check-ignore", "-q", "--", "calendar.ini")
-    git_as_account(account, "clean", "-fd", "-e", "/calendar.ini")
-    git_as_account(account, "reset", "--hard", "origin/main")
-    updated = git_as_account(
-        account, "rev-parse", "HEAD", capture_output=True
-    ).stdout.strip()
-    if updated != remote:
-        raise RuntimeError("The reset commit does not match origin/main.")
-
+def complete_setup(account):
+    PENDING_SETUP_MARKER.write_text("pending\n", encoding="utf-8")
     environment = os.environ.copy()
     environment["HOMEKIOSK_UPDATE_IN_PROGRESS"] = "1"
     subprocess.run(
@@ -89,7 +66,51 @@ def update_once(account):
         ["systemctl", "restart", "getty@tty1.service"],
         check=True,
     )
+    PENDING_SETUP_MARKER.unlink(missing_ok=True)
     print("[homeKiosk updater] Setup and kiosk restart completed.", flush=True)
+
+
+def update_once(account):
+    print("[homeKiosk updater] Fetching origin/main.", flush=True)
+    git_as_account(account, "fetch", "origin", "main")
+    current = git_as_account(
+        account, "rev-parse", "HEAD", capture_output=True
+    ).stdout.strip()
+    remote = git_as_account(
+        account, "rev-parse", "origin/main", capture_output=True
+    ).stdout.strip()
+    if current == remote:
+        if PENDING_SETUP_MARKER.exists():
+            print(
+                "[homeKiosk updater] Retrying incomplete setup and restart.",
+                flush=True,
+            )
+            complete_setup(account)
+            return True
+        print("[homeKiosk updater] Already up to date.", flush=True)
+        return False
+
+    print(
+        "[homeKiosk updater] New commits found; discarding local changes.",
+        flush=True,
+    )
+    git_as_account(account, "check-ignore", "-q", "--", "calendar.ini")
+    git_as_account(
+        account,
+        "clean",
+        "-fd",
+        "-e",
+        "/calendar.ini",
+        "-e",
+        "/.homekiosk-update-pending",
+    )
+    git_as_account(account, "reset", "--hard", "origin/main")
+    updated = git_as_account(
+        account, "rev-parse", "HEAD", capture_output=True
+    ).stdout.strip()
+    if updated != remote:
+        raise RuntimeError("The reset commit does not match origin/main.")
+    complete_setup(account)
     return True
 
 

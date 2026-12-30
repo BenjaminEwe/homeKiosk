@@ -27,6 +27,7 @@ from server import (
     CalendarConfigError,
     KioskHandler,
     PersonConfig,
+    ServerConfig,
     apply_calendar_colors,
     build_mock_events,
     load_calendar_configuration,
@@ -47,10 +48,11 @@ class CalendarConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
-                self.assertEqual(load_calendar_configuration()[1], 15)
-                self.assertEqual(load_calendar_configuration()[3], "de-DE")
-                self.assertFalse(load_calendar_configuration()[4])
-                self.assertTrue(load_calendar_configuration()[5])
+                config = load_calendar_configuration()
+                self.assertEqual(config.refresh_minutes, 15)
+                self.assertEqual(config.locale, "de-DE")
+                self.assertFalse(config.dark_mode)
+                self.assertTrue(config.show_week_numbers)
 
             config_file.write_text(
                 "[calendar]\ntype = icloud\n"
@@ -59,9 +61,10 @@ class CalendarConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
-                self.assertEqual(load_calendar_configuration()[1], 0)
-                self.assertEqual(load_calendar_configuration()[3], "")
-                self.assertFalse(load_calendar_configuration()[4])
+                config = load_calendar_configuration()
+                self.assertEqual(config.refresh_minutes, 0)
+                self.assertEqual(config.locale, "")
+                self.assertFalse(config.dark_mode)
 
             config_file.write_text(
                 "[calendar]\ntype = icloud\n"
@@ -69,8 +72,9 @@ class CalendarConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
-                self.assertEqual(load_calendar_configuration()[1], 0)
-                self.assertTrue(load_calendar_configuration()[2])
+                config = load_calendar_configuration()
+                self.assertEqual(config.refresh_minutes, 0)
+                self.assertTrue(config.strip_person_prefixes)
 
             config_file.write_text(
                 "[calendar]\ntype = icloud\n"
@@ -79,7 +83,9 @@ class CalendarConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
-                self.assertFalse(load_calendar_configuration()[2])
+                self.assertFalse(
+                    load_calendar_configuration().strip_person_prefixes
+                )
 
     def test_rejects_invalid_refresh_rate(self):
         with TemporaryDirectory() as directory:
@@ -117,7 +123,7 @@ class CalendarConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
-                self.assertTrue(load_calendar_configuration()[4])
+                self.assertTrue(load_calendar_configuration().dark_mode)
 
             config_file.write_text(
                 "[calendar]\ntype = icloud\n"
@@ -138,7 +144,9 @@ class CalendarConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
-                self.assertTrue(load_calendar_configuration()[5])
+                self.assertTrue(
+                    load_calendar_configuration().show_week_numbers
+                )
 
             config_file.write_text(
                 "[calendar]\ntype = icloud\n"
@@ -147,7 +155,9 @@ class CalendarConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
-                self.assertFalse(load_calendar_configuration()[5])
+                self.assertFalse(
+                    load_calendar_configuration().show_week_numbers
+                )
 
             config_file.write_text(
                 "[calendar]\ntype = icloud\n"
@@ -416,7 +426,9 @@ class CalendarConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
-                calendars, _, strip_prefixes, _, _, _ = load_calendar_configuration()
+                config = load_calendar_configuration()
+                calendars = config.calendars
+                strip_prefixes = config.strip_person_prefixes
 
         self.assertTrue(strip_prefixes)
         self.assertTrue(calendars[0].match_people)
@@ -641,6 +653,32 @@ class FeedUrlTests(unittest.TestCase):
             request.full_url,
             "https://p12-caldav.icloud.com/published/2/example",
         )
+
+    def test_public_feed_filters_events_to_requested_range(self):
+        feed = b"""BEGIN:VCALENDAR
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20261231
+DTEND;VALUE=DATE:20270102
+SUMMARY:Overlapping
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20261101
+DTEND;VALUE=DATE:20261102
+SUMMARY:Outside
+END:VEVENT
+END:VCALENDAR
+"""
+        with patch("icloud_calendar.build_opener") as build_opener:
+            response = build_opener.return_value.open.return_value.__enter__.return_value
+            response.headers = {}
+            response.read.return_value = feed
+            events = fetch_calendar(
+                "https://p12-caldav.icloud.com/published/2/example",
+                "2027-01-01",
+                "2027-01-08",
+            )
+
+        self.assertEqual([event["summary"] for event in events], ["Overlapping"])
 
     def test_rejects_non_icloud_or_insecure_urls(self):
         for url in (
@@ -890,7 +928,9 @@ class CalendarHandlerTests(unittest.TestCase):
         )
         with patch(
             "server.load_calendar_configuration",
-            return_value=([calendar], 0, False, "da-DK", False, True),
+            return_value=ServerConfig(
+                (calendar,), 0, False, "da-DK", False, True
+            ),
         ), patch(
             "server.icloud_calendar.fetch_events",
             return_value=[{"start": "2026-12-01", "summary": "Mom shopping"}],
@@ -935,7 +975,9 @@ class CalendarHandlerTests(unittest.TestCase):
         ]
         with patch(
             "server.load_calendar_configuration",
-            return_value=([calendar], 0, True, "", True, True),
+            return_value=ServerConfig(
+                (calendar,), 0, True, "", True, True
+            ),
         ), patch(
             "server.icloud_calendar.fetch_events", return_value=source_events
         ):
@@ -991,7 +1033,9 @@ class CalendarHandlerTests(unittest.TestCase):
 
         with patch(
             "server.load_calendar_configuration",
-            return_value=(calendars, 15, True, "", False, True),
+            return_value=ServerConfig(
+                tuple(calendars), 15, True, "", False, True
+            ),
         ), patch(
             "server.icloud_calendar.fetch_events",
             side_effect=[[public_event], [private_event]],
@@ -1045,7 +1089,9 @@ class CalendarHandlerTests(unittest.TestCase):
         )
         with patch(
             "server.load_calendar_configuration",
-            return_value=([calendar], 10, True, "da-DK", True, False),
+            return_value=ServerConfig(
+                (calendar,), 10, True, "da-DK", True, False
+            ),
         ), patch(
             "server.icloud_calendar.fetch_caldav_calendar",
             side_effect=forbidden,

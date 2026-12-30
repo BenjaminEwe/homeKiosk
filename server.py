@@ -65,6 +65,16 @@ class CalendarConfig:
     match_people: bool = False
 
 
+@dataclass(frozen=True)
+class ServerConfig:
+    calendars: tuple
+    refresh_minutes: int
+    strip_person_prefixes: bool
+    locale: str
+    dark_mode: bool
+    show_week_numbers: bool
+
+
 def load_calendar_configuration():
     try:
         config_text = (ROOT / "calendar.ini").read_text(encoding="utf-8")
@@ -279,18 +289,18 @@ def load_calendar_configuration():
                 match_people,
             )
         )
-    return (
-        calendars,
-        refresh_minutes,
-        strip_person_prefixes,
-        locale,
-        dark_mode,
-        show_week_numbers,
+    return ServerConfig(
+        calendars=tuple(calendars),
+        refresh_minutes=refresh_minutes,
+        strip_person_prefixes=strip_person_prefixes,
+        locale=locale,
+        dark_mode=dark_mode,
+        show_week_numbers=show_week_numbers,
     )
 
 
 def load_calendar_configs():
-    return load_calendar_configuration()[0]
+    return list(load_calendar_configuration().calendars)
 
 
 def _match_person_prefix(summary, start, people):
@@ -458,14 +468,13 @@ class KioskHandler(BaseHTTPRequestHandler):
         dark_mode = False
         show_week_numbers = True
         try:
-            (
-                calendars,
-                refresh_minutes,
-                strip_person_prefixes,
-                locale,
-                dark_mode,
-                show_week_numbers,
-            ) = load_calendar_configuration()
+            config = load_calendar_configuration()
+            calendars = config.calendars
+            refresh_minutes = config.refresh_minutes
+            strip_person_prefixes = config.strip_person_prefixes
+            locale = config.locale
+            dark_mode = config.dark_mode
+            show_week_numbers = config.show_week_numbers
             birthdays = build_birthdays(
                 range_start, range_end, calendars[0].people
             )
