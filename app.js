@@ -88,7 +88,7 @@ function setEventColor(element, event) {
       .map((color, index) => {
         const start = index * 8;
         const end = start + 8;
-        return `color-mix(in srgb, ${color} 28%, #203d3b) ${start}px ${end}px`;
+        return `color-mix(in srgb, ${color} 28%, var(--event-mix-base)) ${start}px ${end}px`;
       })
       .join(", ");
     element.style.backgroundImage = `repeating-linear-gradient(135deg, ${stripes})`;
@@ -326,6 +326,7 @@ async function loadCalendar() {
     }
     const result = await response.json();
     if (requestId !== calendarRequestId) return;
+    document.documentElement.classList.toggle("dark-mode", result.dark_mode === true);
     if (Number.isInteger(result.refresh_minutes) && result.refresh_minutes >= 0) {
       refreshRateMinutes = result.refresh_minutes;
     }

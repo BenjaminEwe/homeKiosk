@@ -1,9 +1,41 @@
 :root {
-  color-scheme: dark;
+  color-scheme: light;
+  --page-background: #ffffff;
+  --dimmed-background: #fbfbfd;
+  --separator: #f5f5f9;
+  --text: #20232a;
+  --muted-text: #667085;
+  --subtle-text: #77808c;
+  --panel-border: #e6e8ed;
+  --panel-shadow: 0 20px 60px rgb(31 41 55 / 8%);
+  --error-text: #b42318;
+  --today-background: #e30000;
+  --today-text: #ffffff;
+  --event-mix-base: #fbfbfd;
+  --event-text: #202a35;
+  --event-muted-text: #586574;
   font-family: system-ui, sans-serif;
-  background: #101923;
-  color: #eef4fa;
+  background: var(--page-background);
+  color: var(--text);
   font-synthesis: none;
+}
+
+:root.dark-mode {
+  color-scheme: dark;
+  --page-background: #101923;
+  --dimmed-background: #121d28;
+  --separator: #293a49;
+  --text: #eef4fa;
+  --muted-text: #aebdcb;
+  --subtle-text: #72808d;
+  --panel-border: #334656;
+  --panel-shadow: 0 20px 60px rgb(0 0 0 / 20%);
+  --error-text: #ff9f9f;
+  --today-background: #87c6ed;
+  --today-text: #10202d;
+  --event-mix-base: #203d3b;
+  --event-text: #d7f6e8;
+  --event-muted-text: #a9c9c6;
 }
 
 * {
@@ -16,7 +48,7 @@ body {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  background: #101923;
+  background: var(--page-background);
 }
 
 button,
@@ -45,17 +77,17 @@ p {
   height: 100%;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid #334656;
+  border: 1px solid var(--panel-border);
   border-radius: 14px;
-  background: rgb(18 29 40 / 92%);
-  box-shadow: 0 20px 60px rgb(0 0 0 / 20%);
+  background: var(--dimmed-background);
+  box-shadow: var(--panel-shadow);
 }
 
 .status {
   flex: 0 0 auto;
   margin: 0;
   padding: 6px 10px;
-  color: #aebdcb;
+  color: var(--muted-text);
   font-size: 0.88rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -67,11 +99,11 @@ p {
 }
 
 .status:not(:empty) {
-  border-top: 1px solid #334656;
+  border-top: 1px solid var(--panel-border);
 }
 
 .status.error {
-  color: #ff9f9f;
+  color: var(--error-text);
 }
 
 .calendar-grid {
@@ -80,7 +112,7 @@ p {
   flex: 1;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   grid-template-rows: auto minmax(0, 1fr);
-  border-top: 1px solid #334656;
+  border-top: 1px solid var(--panel-border);
   --day-header-height: clamp(24px, 4vh, 36px);
   --event-lane-height: clamp(22px, 3vh, 28px);
   --event-gap: 2px;
@@ -88,7 +120,7 @@ p {
 
 .weekday {
   padding: 6px 4px;
-  color: #9fb0bf;
+  color: var(--muted-text);
   text-align: center;
   font-size: 0.78rem;
   font-weight: 700;
@@ -110,7 +142,7 @@ p {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   min-height: 0;
   overflow: hidden;
-  border-top: 1px solid #293a49;
+  border-top: 1px solid var(--separator);
 }
 
 .day {
@@ -123,7 +155,7 @@ p {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-right: 1px solid #293a49;
+  border-right: 1px solid var(--separator);
 }
 
 .day:nth-child(7n) {
@@ -131,8 +163,8 @@ p {
 }
 
 .day.outside-month {
-  color: #72808d;
-  background: rgb(8 15 22 / 25%);
+  color: var(--subtle-text);
+  background: var(--dimmed-background);
 }
 
 .day-header {
@@ -169,8 +201,8 @@ p {
 }
 
 .day.today .day-number {
-  background: #87c6ed;
-  color: #10202d;
+  background: var(--today-background);
+  color: var(--today-text);
   font-weight: 800;
 }
 
@@ -180,8 +212,8 @@ p {
   padding: 2px 3px;
   border-left: 3px solid var(--event-color, #7fd0b1);
   border-radius: 3px;
-  background: color-mix(in srgb, var(--event-color, #203d3b) 28%, #203d3b);
-  color: #d7f6e8;
+  background: color-mix(in srgb, var(--event-color, #7fd0b1) 28%, var(--event-mix-base));
+  color: var(--event-text);
   font-size: clamp(0.75rem, 1.6vh, 0.95rem);
   line-height: 1.15;
   overflow-wrap: anywhere;
@@ -202,7 +234,7 @@ p {
   display: flex;
   justify-content: space-between;
   gap: 4px;
-  color: #a9c9c6;
+  color: var(--event-muted-text);
   font-size: 0.85em;
   white-space: nowrap;
 }

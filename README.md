@@ -105,6 +105,7 @@ refresh-rate = 15
 update-interval-minutes = 30
 strip-person-prefixes = true
 locale = de-DE
+dark-mode = false
 ```
 
 Set `color` to color every event in a calendar. Define a person with
@@ -124,6 +125,9 @@ automatic refreshing.
 `[settings] locale` sets the language tag used for weekday and month names (for
 example, `de-DE` or `da-DK`). Omit it or leave it empty to use the browser's
 default language.
+
+`[settings] dark-mode` enables the dark color scheme when set to `true`. It
+defaults to `false`, which uses the light color scheme.
 
 `[settings] update-interval-minutes` controls automatic deployment checks on a
 configured Debian kiosk. When the interval elapses, the updater fetches

@@ -96,6 +96,12 @@ def load_calendar_configuration():
         raise CalendarConfigError(
             "[settings] strip-person-prefixes must be a boolean value."
         ) from error
+    try:
+        dark_mode = config.getboolean("settings", "dark-mode", fallback=False)
+    except ValueError as error:
+        raise CalendarConfigError(
+            "[settings] dark-mode must be a boolean value."
+        ) from error
 
     calendar_sections = []
     for section_name in config.sections():
@@ -208,7 +214,7 @@ def load_calendar_configuration():
                 tuple(people),
             )
         )
-    return calendars, refresh_minutes, strip_person_prefixes, locale
+    return calendars, refresh_minutes, strip_person_prefixes, locale, dark_mode
 
 
 def load_calendar_configs():
@@ -345,8 +351,9 @@ class KioskHandler(BaseHTTPRequestHandler):
         calendar_name = "unknown"
         refresh_minutes = 0
         locale = ""
+        dark_mode = False
         try:
-            calendars, refresh_minutes, strip_person_prefixes, locale = (
+            calendars, refresh_minutes, strip_person_prefixes, locale, dark_mode = (
                 load_calendar_configuration()
             )
             events = []
@@ -375,6 +382,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                     "error": f"Could not load calendar '{calendar_name}': {error}",
                     "refresh_minutes": refresh_minutes,
                     "locale": locale,
+                    "dark_mode": dark_mode,
                 },
                 502,
             )
@@ -385,6 +393,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                     "error": f"Could not load calendar '{calendar_name}': {error}",
                     "refresh_minutes": refresh_minutes,
                     "locale": locale,
+                    "dark_mode": dark_mode,
                 },
                 502,
             )
@@ -395,6 +404,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                 "events": events,
                 "refresh_minutes": refresh_minutes,
                 "locale": locale,
+                "dark_mode": dark_mode,
             },
             200,
         )
