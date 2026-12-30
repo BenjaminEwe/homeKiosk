@@ -4,8 +4,10 @@ import configparser
 import json
 import re
 from dataclasses import dataclass
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Optional
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
 
@@ -43,9 +45,11 @@ class CalendarConfigError(Exception):
 
 @dataclass(frozen=True)
 class PersonConfig:
+    name: str
     color: str
     emoji: str
     prefixes: tuple
+    birthday: Optional[date] = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,7 @@ class CalendarConfig:
     color: str = ""
     prefix_colors: tuple = ()
     people: tuple = ()
+    match_people: bool = False
 
 
 def load_calendar_configuration():
@@ -114,6 +119,7 @@ def load_calendar_configuration():
         ) from error
 
     calendar_sections = []
+    person_sections = []
     for section_name in config.sections():
         if section_name.lower() == "calendar":
             calendar_sections.append((section_name, "calendar"))
@@ -125,10 +131,61 @@ def load_calendar_configuration():
                     "Use [calendar.NAME] with a simple name."
                 )
             calendar_sections.append((section_name, name))
+        elif section_name.lower().startswith("person."):
+            name = section_name[len("person."):]
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+                raise CalendarConfigError(
+                    f"Invalid person section '[{section_name}]'. "
+                    "Use [person.NAME] with a simple name."
+                )
+            person_sections.append((section_name, name))
     if not calendar_sections:
         raise CalendarConfigError(
             "calendar.ini must contain a [calendar] or [calendar.NAME] section."
         )
+
+    people = []
+    seen_people = set()
+    for section_name, name in person_sections:
+        if name.casefold() in seen_people:
+            raise CalendarConfigError(
+                f"Person '{name}' is configured more than once."
+            )
+        seen_people.add(name.casefold())
+
+        section = config[section_name]
+        person_color = section.get("color", "").strip()
+        emoji = section.get("emoji", "").strip()
+        prefix_value = section.get("prefixes", "").strip()
+        if not person_color or not emoji or not prefix_value:
+            raise CalendarConfigError(
+                f"[{section_name}] must include color, emoji, and prefixes."
+            )
+        if not CALENDAR_COLOR_PATTERN.fullmatch(person_color):
+            raise CalendarConfigError(
+                f"[{section_name}] color must be a CSS color name or hex value."
+            )
+        prefixes = tuple(prefix.strip() for prefix in prefix_value.split(","))
+        if any(not prefix for prefix in prefixes):
+            raise CalendarConfigError(
+                f"[{section_name}] prefixes must contain comma-separated "
+                "event title prefixes."
+            )
+        birthday_value = section.get("birthday", "").strip()
+        birthday = None
+        if birthday_value:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", birthday_value):
+                raise CalendarConfigError(
+                    f"[{section_name}] birthday must use YYYY-MM-DD format."
+                )
+            try:
+                birthday = date.fromisoformat(birthday_value)
+            except ValueError as error:
+                raise CalendarConfigError(
+                    f"[{section_name}] birthday must be a valid date."
+                ) from error
+        people.append(PersonConfig(name, person_color, emoji, prefixes, birthday))
+    people = tuple(people)
 
     calendars = []
     seen_names = set()
@@ -140,6 +197,17 @@ def load_calendar_configuration():
         seen_names.add(name.casefold())
 
         section = config[section_name]
+        try:
+            match_people = section.getboolean("match-people", fallback=False)
+        except ValueError as error:
+            raise CalendarConfigError(
+                f"[{section_name}] match-people must be a boolean value."
+            ) from error
+        if any(option.startswith("person-") for option in section):
+            raise CalendarConfigError(
+                f"[{section_name}] person rules now belong in [person.NAME] "
+                "sections; enable matching with match-people = true."
+            )
         calendar_type = section.get("type", "").strip().lower()
         provider = CALENDAR_PROVIDERS.get(calendar_type)
         if provider is None:
@@ -198,34 +266,6 @@ def load_calendar_configuration():
             prefix_colors.extend(
                 (prefix, prefix_color) for prefix in prefixes
             )
-        people = []
-        for option, value in section.items():
-            if not option.startswith("person-"):
-                continue
-            person_name = option[len("person-"):]
-            if not re.fullmatch(r"[a-z0-9_-]+", person_name):
-                raise CalendarConfigError(
-                    f"[{section_name}] '{option}' must use a simple person name."
-                )
-            person_fields = [field.strip() for field in value.split("|", 2)]
-            if len(person_fields) != 3 or any(not field for field in person_fields):
-                raise CalendarConfigError(
-                    f"[{section_name}] '{option}' must be "
-                    "'color | emoji | prefix, prefix'."
-                )
-            person_color, person_emoji, prefix_value = person_fields
-            if not CALENDAR_COLOR_PATTERN.fullmatch(person_color):
-                raise CalendarConfigError(
-                    f"[{section_name}] '{option}' must use a CSS color name "
-                    "or hex value."
-                )
-            prefixes = tuple(prefix.strip() for prefix in prefix_value.split(","))
-            if any(not prefix for prefix in prefixes):
-                raise CalendarConfigError(
-                    f"[{section_name}] '{option}' must contain comma-separated "
-                    "event title prefixes."
-                )
-            people.append(PersonConfig(person_color, person_emoji, prefixes))
         calendars.append(
             CalendarConfig(
                 name,
@@ -235,7 +275,8 @@ def load_calendar_configuration():
                 password,
                 color,
                 tuple(prefix_colors),
-                tuple(people),
+                people,
+                match_people,
             )
         )
     return (
@@ -308,8 +349,10 @@ def apply_calendar_colors(events, calendar, strip_person_prefixes=True):
     for event in events:
         colored_event = dict(event)
         summary = colored_event.get("summary", "")
-        matched_people, matched_end = _match_people_at_title_start(
-            summary, calendar.people
+        matched_people, matched_end = (
+            _match_people_at_title_start(summary, calendar.people)
+            if calendar.match_people
+            else ([], 0)
         )
         if matched_people:
             emojis = [person.emoji for person in matched_people]
@@ -345,6 +388,30 @@ def apply_calendar_colors(events, calendar, strip_person_prefixes=True):
     return colored_events
 
 
+def build_birthdays(start, end, people):
+    range_start = date.fromisoformat(start)
+    range_end = date.fromisoformat(end)
+    birthdays = []
+    for person in people:
+        if person.birthday is None:
+            continue
+        for year in range(range_start.year, range_end.year + 1):
+            try:
+                birthday = person.birthday.replace(year=year)
+            except ValueError:
+                continue
+            if range_start <= birthday < range_end:
+                birthdays.append(
+                    {
+                        "date": birthday.isoformat(),
+                        "name": person.name,
+                        "emoji": person.emoji,
+                        "age": year - person.birthday.year,
+                    }
+                )
+    return sorted(birthdays, key=lambda birthday: birthday["date"])
+
+
 class KioskHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
@@ -376,6 +443,7 @@ class KioskHandler(BaseHTTPRequestHandler):
             self._send_json(
                 {
                     "events": build_mock_events(),
+                    "birthdays": [],
                     "refresh_minutes": 0,
                     "locale": "",
                     "show_week_numbers": True,
@@ -398,6 +466,9 @@ class KioskHandler(BaseHTTPRequestHandler):
                 dark_mode,
                 show_week_numbers,
             ) = load_calendar_configuration()
+            birthdays = build_birthdays(
+                range_start, range_end, calendars[0].people
+            )
             events = []
             for calendar in calendars:
                 calendar_name = calendar.name
@@ -446,6 +517,7 @@ class KioskHandler(BaseHTTPRequestHandler):
         self._send_json(
             {
                 "events": events,
+                "birthdays": birthdays,
                 "refresh_minutes": refresh_minutes,
                 "locale": locale,
                 "dark_mode": dark_mode,

@@ -3,24 +3,27 @@ const statusMessage = document.querySelector("#status");
 const weekdayHeaders = document.querySelectorAll(".weekday");
 let displayedMonth = new Date();
 let events = [];
+let birthdays = [];
 let calendarRequestId = 0;
 let refreshRateMinutes = 0;
 let calendarLocale = "";
 let showWeekNumbers = true;
 
+function capitalizeName(name) {
+  const locale = calendarLocale || undefined;
+  const [firstCharacter, ...remainingCharacters] = Array.from(name);
+  return `${firstCharacter.toLocaleUpperCase(locale)}${remainingCharacters.join("")}`;
+}
+
 function renderWeekdayHeaders() {
   weekdayHeaders.forEach((header, index) => {
     const date = new Date(Date.UTC(2023, 0, 2 + index));
     const locale = calendarLocale || undefined;
-    const capitalize = (name) => {
-      const [firstCharacter, ...remainingCharacters] = Array.from(name);
-      return `${firstCharacter.toLocaleUpperCase(locale)}${remainingCharacters.join("")}`;
-    };
-    const fullName = capitalize(date.toLocaleDateString(locale, {
+    const fullName = capitalizeName(date.toLocaleDateString(locale, {
       weekday: "long",
       timeZone: "UTC",
     }));
-    const shortName = capitalize(date.toLocaleDateString(locale, {
+    const shortName = capitalizeName(date.toLocaleDateString(locale, {
       weekday: "short",
       timeZone: "UTC",
     }));
@@ -262,17 +265,48 @@ function renderCalendar() {
 
       const number = document.createElement("div");
       number.className = "day-number";
-      number.textContent = String(date.getDate());
+      number.textContent = header.classList.contains("has-month")
+        ? `${date.getDate()}.`
+        : String(date.getDate());
       header.append(number);
       if (header.classList.contains("has-month")) {
         const monthName = document.createElement("span");
         monthName.className = "month-name";
-        monthName.textContent = date.toLocaleDateString(
+        monthName.textContent = capitalizeName(date.toLocaleDateString(
           calendarLocale || undefined,
           { month: "long" },
-        );
+        ));
         header.append(monthName);
       }
+      const birthdayGroups = new Map();
+      birthdays
+        .filter((birthday) => birthday.date === key)
+        .forEach((birthday) => {
+          const ageGroup = birthdayGroups.get(birthday.age) || [];
+          ageGroup.push(birthday);
+          birthdayGroups.set(birthday.age, ageGroup);
+        });
+      if (birthdayGroups.size > 0) header.classList.add("has-birthday");
+      birthdayGroups.forEach((ageGroup, age) => {
+        const indicator = document.createElement("span");
+        indicator.className = "birthday-indicator";
+        indicator.setAttribute("role", "img");
+        const emojis = ageGroup.map((birthday) => birthday.emoji).join(" ");
+        const emojiGroup = document.createElement("span");
+        emojiGroup.className = "birthday-emojis";
+        emojiGroup.textContent = emojis;
+        const ageLabel = document.createElement("span");
+        ageLabel.className = "birthday-age";
+        ageLabel.textContent = String(age);
+        indicator.append(emojiGroup, ageLabel);
+        const names = ageGroup.map((birthday) => birthday.name).join(", ");
+        indicator.title = `Birthday: ${names}, turning ${age}`;
+        indicator.setAttribute(
+          "aria-label",
+          `Birthday: ${names}, turning ${age}`,
+        );
+        header.append(indicator);
+      });
       cell.append(header);
       week.append(cell);
       weekDays.push(key);
@@ -401,10 +435,15 @@ async function loadCalendar() {
       throw new Error(result.error || "Could not load calendar.");
     }
     const eventsChanged = JSON.stringify(events) !== JSON.stringify(result.events);
+    const newBirthdays = Array.isArray(result.birthdays) ? result.birthdays : [];
+    const birthdaysChanged = JSON.stringify(birthdays) !== JSON.stringify(newBirthdays);
     events = result.events;
+    birthdays = newBirthdays;
     console.log(`${events.length} events loaded.`);
     statusMessage.textContent = "";
-    if (eventsChanged || localeChanged || weekNumbersChanged) renderCalendar();
+    if (eventsChanged || birthdaysChanged || localeChanged || weekNumbersChanged) {
+      renderCalendar();
+    }
   } catch (error) {
     if (requestId !== calendarRequestId) return;
     statusMessage.textContent = error.message || "Could not load calendar.";

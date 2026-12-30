@@ -11,6 +11,7 @@
   --error-text: #b42318;
   --today-background: #e30000;
   --today-text: #ffffff;
+  --birthday-background: rgb(102 112 133 / 12%);
   --event-mix-base: #fbfbfd;
   --event-text: #202a35;
   --event-muted-text: #586574;
@@ -33,6 +34,7 @@
   --error-text: #ff9f9f;
   --today-background: #87c6ed;
   --today-text: #10202d;
+  --birthday-background: rgb(174 189 203 / 14%);
   --event-mix-base: #203d3b;
   --event-text: #d7f6e8;
   --event-muted-text: #a9c9c6;
@@ -230,6 +232,7 @@ p {
   place-items: center;
   border-radius: 50%;
   font-size: 0.85rem;
+  line-height: 1;
 }
 
 .day:not(.today) .day-header.has-month .day-number {
@@ -238,9 +241,40 @@ p {
   border-radius: 0;
 }
 
+.day:not(.today) .day-header.has-birthday .day-number {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+}
+
 .month-name {
   font-size: 0.85rem;
   white-space: nowrap;
+}
+
+.birthday-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 4px;
+  height: clamp(20px, 3.2vh, 28px);
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--birthday-background);
+  font-size: 0.85rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.birthday-emojis {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.birthday-age {
+  font-variant-numeric: tabular-nums;
 }
 
 .day.today .day-number {

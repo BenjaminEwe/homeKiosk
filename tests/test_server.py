@@ -32,6 +32,7 @@ from server import (
     load_calendar_configuration,
     load_calendar_configs,
     validate_calendar_range,
+    build_birthdays,
 )
 
 
@@ -396,27 +397,92 @@ class CalendarConfigTests(unittest.TestCase):
             (("Dad", "red"), ("John", "red"), ("Mom", "blue"), ("Jane", "blue")),
         )
 
-    def test_loads_person_color_emoji_and_prefixes(self):
+    def test_loads_shared_person_configuration_and_calendar_matching(self):
         with TemporaryDirectory() as directory:
             (Path(directory) / "calendar.ini").write_text(
                 "[calendar.family]\n"
                 "type = icloud\n"
                 "url = https://p12-caldav.icloud.com/published/2/example\n"
-                "person-dad = red | 👨 | Dad, Father, John\n"
-                "person-mom = blue | 👩 | Mom, Mother, Jane\n",
+                "match-people = true\n\n"
+                "[person.dad]\n"
+                "color = red\n"
+                "emoji = 👨\n"
+                "prefixes = Dad, Father, John\n"
+                "birthday = 1980-03-30\n\n"
+                "[person.mom]\n"
+                "color = blue\n"
+                "emoji = 👩\n"
+                "prefixes = Mom, Mother, Jane\n",
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
                 calendars, _, strip_prefixes, _, _, _ = load_calendar_configuration()
 
         self.assertTrue(strip_prefixes)
+        self.assertTrue(calendars[0].match_people)
         self.assertEqual(
             calendars[0].people,
             (
-                PersonConfig("red", "👨", ("Dad", "Father", "John")),
-                PersonConfig("blue", "👩", ("Mom", "Mother", "Jane")),
+                PersonConfig(
+                    "dad",
+                    "red",
+                    "👨",
+                    ("Dad", "Father", "John"),
+                    date(1980, 3, 30),
+                ),
+                PersonConfig("mom", "blue", "👩", ("Mom", "Mother", "Jane")),
             ),
         )
+
+    def test_person_matching_defaults_to_disabled_and_rejects_invalid_setting(self):
+        config_file_text = (
+            "[calendar.family]\n"
+            "type = icloud\n"
+            "url = https://p12-caldav.icloud.com/published/2/example\n"
+        )
+        with TemporaryDirectory() as directory:
+            config_file = Path(directory) / "calendar.ini"
+            config_file.write_text(config_file_text, encoding="utf-8")
+            with patch("server.ROOT", Path(directory)):
+                self.assertFalse(load_calendar_configs()[0].match_people)
+
+            config_file.write_text(
+                config_file_text + "match-people = sometimes\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(CalendarConfigError, "match-people"):
+                    load_calendar_configs()
+
+    def test_person_birthday_requires_a_real_iso_date(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.family]\n"
+                "type = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n\n"
+                "[person.dad]\n"
+                "color = red\n"
+                "emoji = 👨\n"
+                "prefixes = Dad\n"
+                "birthday = 2020-02-30\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(CalendarConfigError, "valid date"):
+                    load_calendar_configs()
+
+    def test_rejects_person_rules_in_calendar_sections(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar.family]\n"
+                "type = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "person-dad = red | 👨 | Dad\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(CalendarConfigError, r"\[person.NAME\]"):
+                    load_calendar_configs()
 
     def test_rejects_invalid_calendar_color(self):
         with TemporaryDirectory() as directory:
@@ -745,9 +811,10 @@ class CalendarHandlerTests(unittest.TestCase):
             "",
             "",
             people=(
-                PersonConfig("red", "👨", ("Dad", "Father", "S")),
-                PersonConfig("blue", "👩", ("Mom", "Mother", "K")),
+                PersonConfig("dad", "red", "👨", ("Dad", "Father", "S")),
+                PersonConfig("mom", "blue", "👩", ("Mom", "Mother", "K")),
             ),
+            match_people=True,
         )
         events = apply_calendar_colors(
             [
@@ -765,6 +832,23 @@ class CalendarHandlerTests(unittest.TestCase):
         self.assertEqual(events[2]["summary"], "Mommy shopping")
         self.assertNotIn("color", events[2])
 
+    def test_person_prefix_matching_is_disabled_without_calendar_option(self):
+        calendar = CalendarConfig(
+            "family",
+            "icloud",
+            "https://p12-caldav.icloud.com/published/2/example",
+            "",
+            "",
+            people=(PersonConfig("dad", "red", "👨", ("Dad",)),),
+        )
+
+        event = apply_calendar_colors(
+            [{"summary": "Dad dinner"}], calendar
+        )[0]
+
+        self.assertEqual(event["summary"], "Dad dinner")
+        self.assertNotIn("color", event)
+
     def test_person_prefix_stripping_can_be_disabled(self):
         calendar = CalendarConfig(
             "family",
@@ -773,9 +857,10 @@ class CalendarHandlerTests(unittest.TestCase):
             "",
             "",
             people=(
-                PersonConfig("red", "👨", ("Dad",)),
-                PersonConfig("blue", "👩", ("Mom",)),
+                PersonConfig("dad", "red", "👨", ("Dad",)),
+                PersonConfig("mom", "blue", "👩", ("Mom",)),
             ),
+            match_people=True,
         )
 
         event = apply_calendar_colors(
@@ -798,7 +883,10 @@ class CalendarHandlerTests(unittest.TestCase):
             "https://p12-caldav.icloud.com/published/2/example",
             "",
             "",
-            people=(PersonConfig("blue", "👩", ("Mom",)),),
+            people=(
+                PersonConfig("mom", "blue", "👩", ("Mom",), date(2000, 1, 1)),
+            ),
+            match_people=True,
         )
         with patch(
             "server.load_calendar_configuration",
@@ -812,6 +900,17 @@ class CalendarHandlerTests(unittest.TestCase):
         self.assertEqual(
             handler._send_json.call_args.args[0]["events"][0]["summary"],
             "👩 Mom shopping",
+        )
+        self.assertEqual(
+            handler._send_json.call_args.args[0]["birthdays"],
+            [
+                {
+                    "date": "2027-01-01",
+                    "name": "mom",
+                    "emoji": "👩",
+                    "age": 27,
+                }
+            ],
         )
         self.assertEqual(handler._send_json.call_args.args[0]["locale"], "da-DK")
 
@@ -920,6 +1019,7 @@ class CalendarHandlerTests(unittest.TestCase):
         handler._send_json.assert_called_once_with(
             {
                 "events": [private_event, public_event],
+                "birthdays": [],
                 "refresh_minutes": 15,
                 "locale": "",
                 "dark_mode": False,
@@ -960,6 +1060,27 @@ class CalendarHandlerTests(unittest.TestCase):
         self.assertFalse(response["show_week_numbers"])
         self.assertIn("CalDAV URL is current", response["error"])
         handler._send_json.assert_called_once_with(response, 502)
+
+    def test_builds_birthday_indicators_with_the_age_for_that_year(self):
+        people = (
+            PersonConfig("dad", "red", "👨", ("Dad",), date(2000, 1, 1)),
+            PersonConfig("mom", "blue", "👩", ("Mom",), date(2004, 2, 29)),
+            PersonConfig("friend", "green", "🎈", ("Friend",)),
+        )
+
+        birthdays = build_birthdays("2026-12-28", "2027-03-01", people)
+
+        self.assertEqual(
+            birthdays,
+            [
+                {
+                    "date": "2027-01-01",
+                    "name": "dad",
+                    "emoji": "👨",
+                    "age": 27,
+                }
+            ],
+        )
 
     def test_sends_json_response_body(self):
         handler = object.__new__(KioskHandler)
@@ -1038,6 +1159,7 @@ class MockCalendarTests(unittest.TestCase):
         handler._send_json.assert_called_once_with(
             {
                 "events": mock_events,
+                "birthdays": [],
                 "refresh_minutes": 0,
                 "locale": "",
                 "show_week_numbers": True,

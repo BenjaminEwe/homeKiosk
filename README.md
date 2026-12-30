@@ -97,8 +97,18 @@ type = icloud
 url = https://p107-caldav.icloud.com/your-private-calendar
 username = yourname@example.com
 password = abcd-efgh-ijkl-mnop
-person-dad = red | 👨 | Dad, John, Father
-person-mom = blue | 👩 | Mom, Jane, Mother
+match-people = true
+
+[person.dad]
+color = red
+emoji = 👨
+prefixes = Dad, John, Father
+birthday = 1980-03-30
+
+[person.mom]
+color = blue
+emoji = 👩
+prefixes = Mom, Jane, Mother
 
 [settings]
 refresh-rate = 15
@@ -109,15 +119,23 @@ dark-mode = false
 show-week-numbers = true
 ```
 
-Set `color` to color every event in a calendar. Define a person with
-`person-NAME = color | emoji | prefix, prefix`; the prefixes identify that
-person at the start of event titles. Person matching is case-insensitive, uses
-the longest matching prefix, and supports multiple people joined by “and”, “&”,
-“+”, or commas. Their names are replaced by their emojis by default, and events
-with multiple people get diagonal stripes in their colors. Set
+Set `color` to color every event in a calendar. Define people in separate
+`[person.NAME]` sections with dedicated `color`, `emoji`, and `prefixes`
+options. Prefixes identify a person at the start of event titles. Set
+`match-people = true` on each calendar where person-prefix matching should be
+used; it defaults to `false`. Matching is case-insensitive, uses the longest
+matching prefix, and supports multiple people joined by “and”, “&”, “+”, or
+commas. Matched names are replaced by their emojis by default, and events with
+multiple people get diagonal stripes in their colors. Set
 `[settings] strip-person-prefixes = false` to keep the names and add the emojis
-before the original title. Colors may be standard CSS color names or hex values.
-The older `color-COLOR = prefix, prefix` form remains supported.
+before the original title. The optional `birthday` value uses `YYYY-MM-DD`;
+the person's emoji and age for that year appear on the corresponding date in
+the calendar header. Colors may be standard CSS color names or hex values.
+Leap-day birthdays appear only in leap years. To migrate existing
+`person-NAME = color | emoji | prefixes` entries, move each to a
+`[person.NAME]` section and add `match-people = true` to calendars that should
+use those prefixes. The older `color-COLOR = prefix, prefix` form remains
+supported.
 
 Holiday calendars use Google's public holiday feeds and need no URL or
 credentials. Set `type = holiday` and provide `locale` as the locale name used
