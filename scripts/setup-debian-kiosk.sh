@@ -72,9 +72,9 @@ if [[ -e "$CURSOR_THEME_DIR" ]] && ! grep -Fq "$CURSOR_THEME_MARKER" "$CURSOR_TH
     fail "Refusing to overwrite the existing unmanaged cursor theme '$CURSOR_THEME_DIR'."
 fi
 
-info "Installing Python, Cage, Chromium, and cursor-theme tools."
+info "Installing Python, Cage, Chromium, emoji fonts, and cursor-theme tools."
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 cage chromium x11-apps
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 cage chromium fonts-noto-color-emoji x11-apps
 
 info "Installing a transparent cursor theme for the kiosk."
 cursor_theme_tmp="$(mktemp -d)"

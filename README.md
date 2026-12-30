@@ -59,13 +59,15 @@ Run this from the cloned project directory as the account that will own the
 kiosk; `sudo` will select that account automatically. You can also specify an
 existing account explicitly with `sudo bash ./scripts/setup-debian-kiosk.sh USER`.
 Before running it, configure `calendar.ini` as described below. The installer
-validates that file, installs Python, Chromium, and Cage, enables the real-data
-server, and configures tty1 autologin to start the fullscreen browser. Reboot
-after setup. Connect a display to the computer; “headless” here means no desktop
-environment is required, not that Cage can run without a display/DRM seat. Setup
-and runtime errors are printed with the relevant systemd service or log command.
-The installer is safe to rerun: it refreshes the managed services, restarts the
-calendar server, and leaves the existing kiosk startup configuration in place.
+validates that file, installs Python, Chromium, Cage, and the Noto color emoji
+font, enables the real-data server, and configures tty1 autologin to start the
+fullscreen browser. Reboot after setup. Connect a display to the computer;
+“headless” here means no desktop environment is required, not that Cage can run
+without a display/DRM seat. Setup and runtime errors are printed with the
+relevant systemd service or log command. The installer is safe to rerun: it
+refreshes the managed services, installs any newly required packages, restarts
+the calendar server, and leaves the existing kiosk startup configuration in
+place.
 
 Create a `calendar.ini` file alongside `server.py`. Add one named section for
 each calendar; the server loads and combines every section:
