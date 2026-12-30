@@ -106,6 +106,7 @@ update-interval-minutes = 30
 strip-person-prefixes = true
 locale = de-DE
 dark-mode = false
+show-week-numbers = true
 ```
 
 Set `color` to color every event in a calendar. Define a person with
@@ -128,6 +129,9 @@ default language.
 
 `[settings] dark-mode` enables the dark color scheme when set to `true`. It
 defaults to `false`, which uses the light color scheme.
+
+`[settings] show-week-numbers` displays ISO week numbers in a narrow column on
+the left of the calendar. It defaults to `true`; set it to `false` to hide them.
 
 `[settings] update-interval-minutes` controls automatic deployment checks on a
 configured Debian kiosk. When the interval elapses, the updater fetches

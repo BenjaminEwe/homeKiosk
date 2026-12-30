@@ -43,6 +43,7 @@ class CalendarConfigTests(unittest.TestCase):
                 self.assertEqual(load_calendar_configuration()[1], 15)
                 self.assertEqual(load_calendar_configuration()[3], "de-DE")
                 self.assertFalse(load_calendar_configuration()[4])
+                self.assertTrue(load_calendar_configuration()[5])
 
             config_file.write_text(
                 "[calendar]\ntype = icloud\n"
@@ -119,6 +120,36 @@ class CalendarConfigTests(unittest.TestCase):
             )
             with patch("server.ROOT", Path(directory)):
                 with self.assertRaisesRegex(CalendarConfigError, "dark-mode"):
+                    load_calendar_configuration()
+
+    def test_week_numbers_default_to_enabled_and_can_be_disabled(self):
+        with TemporaryDirectory() as directory:
+            config_file = Path(directory) / "calendar.ini"
+            config_file.write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertTrue(load_calendar_configuration()[5])
+
+            config_file.write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[settings]\nshow-week-numbers = false\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertFalse(load_calendar_configuration()[5])
+
+            config_file.write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[settings]\nshow-week-numbers = sometimes\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(CalendarConfigError, "show-week-numbers"):
                     load_calendar_configuration()
 
     def test_rejects_invalid_locale_setting(self):
@@ -319,7 +350,7 @@ class CalendarConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
-                calendars, _, strip_prefixes, _, _ = load_calendar_configuration()
+                calendars, _, strip_prefixes, _, _, _ = load_calendar_configuration()
 
         self.assertTrue(strip_prefixes)
         self.assertEqual(
@@ -621,7 +652,7 @@ class CalendarHandlerTests(unittest.TestCase):
         )
         with patch(
             "server.load_calendar_configuration",
-            return_value=([calendar], 0, False, "da-DK", False),
+            return_value=([calendar], 0, False, "da-DK", False, True),
         ), patch(
             "server.icloud_calendar.fetch_events",
             return_value=[{"start": "2026-12-01", "summary": "Mom shopping"}],
@@ -655,7 +686,7 @@ class CalendarHandlerTests(unittest.TestCase):
         ]
         with patch(
             "server.load_calendar_configuration",
-            return_value=([calendar], 0, True, "", True),
+            return_value=([calendar], 0, True, "", True, True),
         ), patch(
             "server.icloud_calendar.fetch_events", return_value=source_events
         ):
@@ -711,7 +742,7 @@ class CalendarHandlerTests(unittest.TestCase):
 
         with patch(
             "server.load_calendar_configuration",
-            return_value=(calendars, 15, True, "", False),
+            return_value=(calendars, 15, True, "", False, True),
         ), patch(
             "server.icloud_calendar.fetch_events",
             side_effect=[[public_event], [private_event]],
@@ -742,6 +773,7 @@ class CalendarHandlerTests(unittest.TestCase):
                 "refresh_minutes": 15,
                 "locale": "",
                 "dark_mode": False,
+                "show_week_numbers": True,
             },
             200,
         )
@@ -763,7 +795,7 @@ class CalendarHandlerTests(unittest.TestCase):
         )
         with patch(
             "server.load_calendar_configuration",
-            return_value=([calendar], 10, True, "da-DK", True),
+            return_value=([calendar], 10, True, "da-DK", True, False),
         ), patch(
             "server.icloud_calendar.fetch_caldav_calendar",
             side_effect=forbidden,
@@ -775,6 +807,7 @@ class CalendarHandlerTests(unittest.TestCase):
         self.assertEqual(response["refresh_minutes"], 10)
         self.assertEqual(response["locale"], "da-DK")
         self.assertTrue(response["dark_mode"])
+        self.assertFalse(response["show_week_numbers"])
         self.assertIn("CalDAV URL is current", response["error"])
         handler._send_json.assert_called_once_with(response, 502)
 
@@ -853,7 +886,13 @@ class MockCalendarTests(unittest.TestCase):
         build_events.assert_called_once_with()
         load_config.assert_not_called()
         handler._send_json.assert_called_once_with(
-            {"events": mock_events, "refresh_minutes": 0, "locale": ""}, 200
+            {
+                "events": mock_events,
+                "refresh_minutes": 0,
+                "locale": "",
+                "show_week_numbers": True,
+            },
+            200,
         )
 
 

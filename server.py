@@ -102,6 +102,14 @@ def load_calendar_configuration():
         raise CalendarConfigError(
             "[settings] dark-mode must be a boolean value."
         ) from error
+    try:
+        show_week_numbers = config.getboolean(
+            "settings", "show-week-numbers", fallback=True
+        )
+    except ValueError as error:
+        raise CalendarConfigError(
+            "[settings] show-week-numbers must be a boolean value."
+        ) from error
 
     calendar_sections = []
     for section_name in config.sections():
@@ -214,7 +222,14 @@ def load_calendar_configuration():
                 tuple(people),
             )
         )
-    return calendars, refresh_minutes, strip_person_prefixes, locale, dark_mode
+    return (
+        calendars,
+        refresh_minutes,
+        strip_person_prefixes,
+        locale,
+        dark_mode,
+        show_week_numbers,
+    )
 
 
 def load_calendar_configs():
@@ -343,7 +358,12 @@ class KioskHandler(BaseHTTPRequestHandler):
 
         if getattr(self.server, "mock_mode", False):
             self._send_json(
-                {"events": build_mock_events(), "refresh_minutes": 0, "locale": ""},
+                {
+                    "events": build_mock_events(),
+                    "refresh_minutes": 0,
+                    "locale": "",
+                    "show_week_numbers": True,
+                },
                 200,
             )
             return
@@ -352,10 +372,16 @@ class KioskHandler(BaseHTTPRequestHandler):
         refresh_minutes = 0
         locale = ""
         dark_mode = False
+        show_week_numbers = True
         try:
-            calendars, refresh_minutes, strip_person_prefixes, locale, dark_mode = (
-                load_calendar_configuration()
-            )
+            (
+                calendars,
+                refresh_minutes,
+                strip_person_prefixes,
+                locale,
+                dark_mode,
+                show_week_numbers,
+            ) = load_calendar_configuration()
             events = []
             for calendar in calendars:
                 calendar_name = calendar.name
@@ -383,6 +409,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                     "refresh_minutes": refresh_minutes,
                     "locale": locale,
                     "dark_mode": dark_mode,
+                    "show_week_numbers": show_week_numbers,
                 },
                 502,
             )
@@ -394,6 +421,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                     "refresh_minutes": refresh_minutes,
                     "locale": locale,
                     "dark_mode": dark_mode,
+                    "show_week_numbers": show_week_numbers,
                 },
                 502,
             )
@@ -405,6 +433,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                 "refresh_minutes": refresh_minutes,
                 "locale": locale,
                 "dark_mode": dark_mode,
+                "show_week_numbers": show_week_numbers,
             },
             200,
         )

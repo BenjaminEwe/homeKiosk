@@ -118,6 +118,20 @@ p {
   --event-gap: 2px;
 }
 
+.week-number-heading {
+  display: none;
+}
+
+.show-week-numbers .calendar-grid {
+  --week-gutter-width: 24px;
+  grid-template-columns: var(--week-gutter-width) repeat(7, minmax(0, 1fr));
+}
+
+.show-week-numbers .week-number-heading {
+  display: block;
+  border-right: 1px solid var(--panel-border);
+}
+
 .weekday {
   min-width: 0;
   overflow: hidden;
@@ -137,6 +151,10 @@ p {
   min-height: 0;
 }
 
+.show-week-numbers .days {
+  grid-template-columns: var(--week-gutter-width) repeat(7, minmax(0, 1fr));
+}
+
 .week {
   position: relative;
   display: grid;
@@ -145,6 +163,21 @@ p {
   min-height: 0;
   overflow: hidden;
   border-top: 1px solid var(--separator);
+}
+
+.show-week-numbers .week {
+  grid-template-columns: var(--week-gutter-width) repeat(7, minmax(0, 1fr));
+}
+
+.week-number {
+  display: flex;
+  grid-column: 1;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px solid var(--panel-border);
+  color: var(--muted-text);
+  font-size: 0.75rem;
+  font-weight: 500;
 }
 
 .day {
@@ -161,6 +194,14 @@ p {
 }
 
 .day:nth-child(7n) {
+  border-right: 0;
+}
+
+.show-week-numbers .day:nth-child(7n) {
+  border-right: 1px solid var(--separator);
+}
+
+.show-week-numbers .day:nth-child(7n + 1) {
   border-right: 0;
 }
 
@@ -269,6 +310,10 @@ p {
   right: 0;
   left: 0;
   pointer-events: none;
+}
+
+.show-week-numbers .event-bar-layer {
+  left: var(--week-gutter-width);
 }
 
 .event-bar-layer .event {

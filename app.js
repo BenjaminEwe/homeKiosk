@@ -6,6 +6,7 @@ let events = [];
 let calendarRequestId = 0;
 let refreshRateMinutes = 0;
 let calendarLocale = "";
+let showWeekNumbers = true;
 
 function renderWeekdayHeaders() {
   weekdayHeaders.forEach((header, index) => {
@@ -185,6 +186,16 @@ function visibleCalendarRange(date) {
   };
 }
 
+function isoWeekNumber(date) {
+  const thursday = new Date(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()),
+  );
+  const weekday = thursday.getUTCDay() || 7;
+  thursday.setUTCDate(thursday.getUTCDate() + 4 - weekday);
+  const yearStart = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 1));
+  return Math.ceil(((thursday - yearStart) / 86400000 + 1) / 7);
+}
+
 function renderCalendar() {
   const firstCell = visibleRangeStart(displayedMonth);
   const month = displayedMonth.getMonth();
@@ -195,6 +206,15 @@ function renderCalendar() {
     const week = document.createElement("div");
     week.className = "week";
     week.setAttribute("role", "row");
+    if (showWeekNumbers) {
+      const weekNumber = document.createElement("div");
+      weekNumber.className = "week-number";
+      weekNumber.setAttribute("role", "rowheader");
+      const monday = new Date(firstCell);
+      monday.setDate(firstCell.getDate() + weekIndex * 7);
+      weekNumber.textContent = String(isoWeekNumber(monday));
+      week.append(weekNumber);
+    }
     const weekDays = [];
     const dayCells = [];
     const dayBarHeights = Array(7).fill(0);
@@ -207,7 +227,7 @@ function renderCalendar() {
       const cell = document.createElement("div");
       cell.className = "day";
       cell.setAttribute("role", "gridcell");
-      cell.style.gridColumn = String(dayIndex + 1);
+      cell.style.gridColumn = String(dayIndex + (showWeekNumbers ? 2 : 1));
       if (date.getMonth() !== month) cell.classList.add("outside-month");
       if (date.toDateString() === today.toDateString()) cell.classList.add("today");
 
@@ -345,6 +365,9 @@ async function loadCalendar() {
     }
     const locale = typeof result.locale === "string" ? result.locale : calendarLocale;
     const localeChanged = locale !== calendarLocale;
+    const weekNumbersChanged = showWeekNumbers !== (result.show_week_numbers !== false);
+    showWeekNumbers = result.show_week_numbers !== false;
+    document.documentElement.classList.toggle("show-week-numbers", showWeekNumbers);
     if (localeChanged) {
       calendarLocale = locale;
       document.documentElement.lang = locale || navigator.language || "en";
@@ -358,7 +381,7 @@ async function loadCalendar() {
     events = result.events;
     console.log(`${events.length} events loaded.`);
     statusMessage.textContent = "";
-    if (eventsChanged || localeChanged) renderCalendar();
+    if (eventsChanged || localeChanged || weekNumbersChanged) renderCalendar();
   } catch (error) {
     if (requestId !== calendarRequestId) return;
     statusMessage.textContent = error.message || "Could not load calendar.";
@@ -370,6 +393,7 @@ async function loadCalendar() {
 }
 
 document.documentElement.lang = navigator.language || "en";
+document.documentElement.classList.toggle("show-week-numbers", showWeekNumbers);
 renderWeekdayHeaders();
 renderCalendar();
 loadCalendar();
