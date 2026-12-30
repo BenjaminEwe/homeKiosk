@@ -36,11 +36,12 @@ class CalendarConfigTests(unittest.TestCase):
             config_file.write_text(
                 "[calendar]\ntype = icloud\n"
                 "url = https://p12-caldav.icloud.com/published/2/example\n"
-                "[settings]\nrefresh-rate = 15\n",
+                "[settings]\nrefresh-rate = 15\nlocale = de-DE\n",
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
                 self.assertEqual(load_calendar_configuration()[1], 15)
+                self.assertEqual(load_calendar_configuration()[3], "de-DE")
 
             config_file.write_text(
                 "[calendar]\ntype = icloud\n"
@@ -50,6 +51,7 @@ class CalendarConfigTests(unittest.TestCase):
             )
             with patch("server.ROOT", Path(directory)):
                 self.assertEqual(load_calendar_configuration()[1], 0)
+                self.assertEqual(load_calendar_configuration()[3], "")
 
             config_file.write_text(
                 "[calendar]\ntype = icloud\n"
@@ -93,6 +95,18 @@ class CalendarConfigTests(unittest.TestCase):
             )
             with patch("server.ROOT", Path(directory)):
                 with self.assertRaisesRegex(CalendarConfigError, "boolean"):
+                    load_calendar_configuration()
+
+    def test_rejects_invalid_locale_setting(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[settings]\nlocale = not a locale\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(CalendarConfigError, "BCP 47"):
                     load_calendar_configuration()
 
     def test_loads_and_normalizes_url_from_config_file(self):
@@ -281,7 +295,7 @@ class CalendarConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)):
-                calendars, _, strip_prefixes = load_calendar_configuration()
+                calendars, _, strip_prefixes, _ = load_calendar_configuration()
 
         self.assertTrue(strip_prefixes)
         self.assertEqual(
@@ -582,7 +596,8 @@ class CalendarHandlerTests(unittest.TestCase):
             people=(PersonConfig("blue", "👩", ("Mom",)),),
         )
         with patch(
-            "server.load_calendar_configuration", return_value=([calendar], 0, False)
+            "server.load_calendar_configuration",
+            return_value=([calendar], 0, False, "da-DK"),
         ), patch(
             "server.icloud_calendar.fetch_events",
             return_value=[{"start": "2026-12-01", "summary": "Mom shopping"}],
@@ -593,6 +608,7 @@ class CalendarHandlerTests(unittest.TestCase):
             handler._send_json.call_args.args[0]["events"][0]["summary"],
             "👩 Mom shopping",
         )
+        self.assertEqual(handler._send_json.call_args.args[0]["locale"], "da-DK")
 
     def test_applies_calendar_and_prefix_colors_to_event_titles(self):
         handler = object.__new__(KioskHandler)
@@ -614,7 +630,8 @@ class CalendarHandlerTests(unittest.TestCase):
             {"start": "2026-12-03", "summary": "jOHN Smith dinner"},
         ]
         with patch(
-            "server.load_calendar_configuration", return_value=([calendar], 0, True)
+            "server.load_calendar_configuration",
+            return_value=([calendar], 0, True, ""),
         ), patch(
             "server.icloud_calendar.fetch_events", return_value=source_events
         ):
@@ -668,7 +685,8 @@ class CalendarHandlerTests(unittest.TestCase):
         private_event = {"start": "2026-12-04", "summary": "Private"}
 
         with patch(
-            "server.load_calendar_configuration", return_value=(calendars, 15, True)
+            "server.load_calendar_configuration",
+            return_value=(calendars, 15, True, ""),
         ), patch(
             "server.icloud_calendar.fetch_events",
             side_effect=[[public_event], [private_event]],
@@ -694,7 +712,12 @@ class CalendarHandlerTests(unittest.TestCase):
             ]
         )
         handler._send_json.assert_called_once_with(
-            {"events": [private_event, public_event], "refresh_minutes": 15}, 200
+            {
+                "events": [private_event, public_event],
+                "refresh_minutes": 15,
+                "locale": "",
+            },
+            200,
         )
 
     def test_403_identifies_the_calendar_with_access_denied(self):
@@ -713,7 +736,8 @@ class CalendarHandlerTests(unittest.TestCase):
             "https://p107-caldav.icloud.com/home", 403, "Forbidden", {}, None
         )
         with patch(
-            "server.load_calendar_configuration", return_value=([calendar], 10, True)
+            "server.load_calendar_configuration",
+            return_value=([calendar], 10, True, "da-DK"),
         ), patch(
             "server.icloud_calendar.fetch_caldav_calendar",
             side_effect=forbidden,
@@ -723,6 +747,7 @@ class CalendarHandlerTests(unittest.TestCase):
         response = handler._send_json.call_args.args[0]
         self.assertIn("family", response["error"])
         self.assertEqual(response["refresh_minutes"], 10)
+        self.assertEqual(response["locale"], "da-DK")
         self.assertIn("CalDAV URL is current", response["error"])
         handler._send_json.assert_called_once_with(response, 502)
 
@@ -801,7 +826,7 @@ class MockCalendarTests(unittest.TestCase):
         build_events.assert_called_once_with()
         load_config.assert_not_called()
         handler._send_json.assert_called_once_with(
-            {"events": mock_events, "refresh_minutes": 0}, 200
+            {"events": mock_events, "refresh_minutes": 0, "locale": ""}, 200
         )
 
 

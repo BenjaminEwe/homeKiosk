@@ -1,9 +1,21 @@
 const daysContainer = document.querySelector("#days");
 const statusMessage = document.querySelector("#status");
+const weekdayHeaders = document.querySelectorAll(".weekday");
 let displayedMonth = new Date();
 let events = [];
 let calendarRequestId = 0;
 let refreshRateMinutes = 0;
+let calendarLocale = "";
+
+function renderWeekdayHeaders() {
+  weekdayHeaders.forEach((header, index) => {
+    const date = new Date(Date.UTC(2023, 0, 2 + index));
+    header.textContent = date.toLocaleDateString(calendarLocale || undefined, {
+      weekday: "short",
+      timeZone: "UTC",
+    });
+  });
+}
 
 function dateKey(year, month, day) {
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -199,7 +211,10 @@ function renderCalendar() {
       if (header.classList.contains("has-month")) {
         const monthName = document.createElement("span");
         monthName.className = "month-name";
-        monthName.textContent = date.toLocaleDateString([], { month: "long" });
+        monthName.textContent = date.toLocaleDateString(
+          calendarLocale || undefined,
+          { month: "long" },
+        );
         header.append(monthName);
       }
       cell.append(header);
@@ -314,12 +329,22 @@ async function loadCalendar() {
     if (Number.isInteger(result.refresh_minutes) && result.refresh_minutes >= 0) {
       refreshRateMinutes = result.refresh_minutes;
     }
-    if (!response.ok) throw new Error(result.error || "Could not load calendar.");
+    const locale = typeof result.locale === "string" ? result.locale : calendarLocale;
+    const localeChanged = locale !== calendarLocale;
+    if (localeChanged) {
+      calendarLocale = locale;
+      document.documentElement.lang = locale || navigator.language || "en";
+      renderWeekdayHeaders();
+    }
+    if (!response.ok) {
+      if (localeChanged) renderCalendar();
+      throw new Error(result.error || "Could not load calendar.");
+    }
     const eventsChanged = JSON.stringify(events) !== JSON.stringify(result.events);
     events = result.events;
     console.log(`${events.length} events loaded.`);
     statusMessage.textContent = "";
-    if (eventsChanged) renderCalendar();
+    if (eventsChanged || localeChanged) renderCalendar();
   } catch (error) {
     if (requestId !== calendarRequestId) return;
     statusMessage.textContent = error.message || "Could not load calendar.";
@@ -330,6 +355,8 @@ async function loadCalendar() {
   }
 }
 
+document.documentElement.lang = navigator.language || "en";
+renderWeekdayHeaders();
 renderCalendar();
 loadCalendar();
 

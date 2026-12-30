@@ -83,6 +83,11 @@ def load_calendar_configuration():
             "[settings] refresh-rate must be a non-negative integer number of minutes."
         )
     refresh_minutes = int(refresh_rate)
+    locale = config.get("settings", "locale", fallback="").strip()
+    if locale and not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", locale):
+        raise CalendarConfigError(
+            "[settings] locale must be a valid BCP 47 language tag."
+        )
     try:
         strip_person_prefixes = config.getboolean(
             "settings", "strip-person-prefixes", fallback=True
@@ -203,7 +208,7 @@ def load_calendar_configuration():
                 tuple(people),
             )
         )
-    return calendars, refresh_minutes, strip_person_prefixes
+    return calendars, refresh_minutes, strip_person_prefixes, locale
 
 
 def load_calendar_configs():
@@ -332,14 +337,16 @@ class KioskHandler(BaseHTTPRequestHandler):
 
         if getattr(self.server, "mock_mode", False):
             self._send_json(
-                {"events": build_mock_events(), "refresh_minutes": 0}, 200
+                {"events": build_mock_events(), "refresh_minutes": 0, "locale": ""},
+                200,
             )
             return
 
         calendar_name = "unknown"
         refresh_minutes = 0
+        locale = ""
         try:
-            calendars, refresh_minutes, strip_person_prefixes = (
+            calendars, refresh_minutes, strip_person_prefixes, locale = (
                 load_calendar_configuration()
             )
             events = []
@@ -367,6 +374,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                 {
                     "error": f"Could not load calendar '{calendar_name}': {error}",
                     "refresh_minutes": refresh_minutes,
+                    "locale": locale,
                 },
                 502,
             )
@@ -376,13 +384,19 @@ class KioskHandler(BaseHTTPRequestHandler):
                 {
                     "error": f"Could not load calendar '{calendar_name}': {error}",
                     "refresh_minutes": refresh_minutes,
+                    "locale": locale,
                 },
                 502,
             )
             return
         events.sort(key=lambda event: event["start"])
         self._send_json(
-            {"events": events, "refresh_minutes": refresh_minutes}, 200
+            {
+                "events": events,
+                "refresh_minutes": refresh_minutes,
+                "locale": locale,
+            },
+            200,
         )
 
     def _send_json(self, data, status):

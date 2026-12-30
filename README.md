@@ -102,6 +102,7 @@ person-mom = blue | 👩 | Mom, Jane, Mother
 refresh-rate = 15
 update-interval-minutes = 30
 strip-person-prefixes = true
+locale = de-DE
 ```
 
 Set `color` to color every event in a calendar. Define a person with
@@ -117,6 +118,10 @@ The older `color-COLOR = prefix, prefix` form remains supported.
 `[settings] refresh-rate` sets how often (in minutes) the page fetches updated
 calendar data after each request finishes. Set it to `0`, or omit it, to disable
 automatic refreshing.
+
+`[settings] locale` sets the language tag used for weekday and month names (for
+example, `de-DE` or `da-DK`). Omit it or leave it empty to use the browser's
+default language.
 
 `[settings] update-interval-minutes` controls automatic deployment checks on a
 configured Debian kiosk. When the interval elapses, the updater fetches
