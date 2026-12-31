@@ -8,6 +8,52 @@ let calendarRequestId = 0;
 let refreshRateMinutes = 0;
 let calendarLocale = "";
 let showWeekNumbers = true;
+let kioskScaleFactor = 1;
+
+function updateVisibleWeeks() {
+  const root = document.documentElement;
+  const weeks = [...daysContainer.querySelectorAll(".week")];
+  if (weeks.length === 0) return;
+
+  for (let visibleCount = weeks.length; visibleCount > 0; visibleCount -= 1) {
+    root.classList.toggle("show-three-weeks", visibleCount <= 3);
+    root.classList.toggle("show-two-weeks", visibleCount <= 2);
+    root.classList.toggle("show-one-week", visibleCount <= 1);
+    const visibleWeeks = weeks.filter(
+      (week) => getComputedStyle(week).display !== "none",
+    );
+    const eventBarsFit = visibleWeeks.every((week) => {
+      const bounds = week.getBoundingClientRect();
+      const timedEventsFit = [
+        ...week.querySelectorAll(".timed-events"),
+      ].every((group) => {
+        const groupBounds = group.getBoundingClientRect();
+        return [...group.querySelectorAll(".event")].every((event) => {
+          const eventBounds = event.getBoundingClientRect();
+          return eventBounds.top >= groupBounds.top
+            && eventBounds.bottom <= groupBounds.bottom;
+        });
+      });
+      const eventBars = [
+        ...week.querySelectorAll(".event-bar-layer > .event"),
+        ...week.querySelectorAll(".timed-events > .event"),
+      ].map((event) => event.getBoundingClientRect());
+      return timedEventsFit && eventBars.every((bar, index) => (
+        bar.top >= bounds.top
+        && bar.bottom <= bounds.bottom
+        && !eventBars.slice(index + 1).some((other) => (
+          bar.left < other.right
+          && bar.right > other.left
+          && bar.top < other.bottom
+          && bar.bottom > other.top
+        ))
+      ));
+    });
+    if (eventBarsFit || visibleCount === 1) {
+      return;
+    }
+  }
+}
 
 function capitalizeName(name) {
   const locale = calendarLocale || undefined;
@@ -299,6 +345,7 @@ function renderEventBars(week, weekDays, todayKey) {
   const eventBars = [];
   const eventBarLayer = document.createElement("div");
   eventBarLayer.className = "event-bar-layer";
+  week.append(eventBarLayer);
   events.filter((event) => event.all_day || isMultiDayEvent(event))
     .sort(compareEventBarPriority)
     .forEach((event) => {
@@ -332,8 +379,6 @@ function renderEventBars(week, weekDays, todayKey) {
       eventBarLayer.append(bar);
       eventBars.push({ bar, lane, startColumn, endColumn });
     });
-  week.append(eventBarLayer);
-
   const dayBarHeights = Array(7).fill(0);
   const eventGap = Number.parseFloat(
     getComputedStyle(eventBarLayer).getPropertyValue("--event-gap"),
@@ -342,7 +387,7 @@ function renderEventBars(week, weekDays, todayKey) {
   eventBars
     .sort((first, second) => first.lane - second.lane || first.startColumn - second.startColumn)
     .forEach(({ bar, startColumn, endColumn }) => {
-      const height = bar.getBoundingClientRect().height;
+      const height = bar.offsetHeight;
       const top = placedBars.reduce((lowestSafeTop, previous) => {
         const overlaps = startColumn <= previous.endColumn
           && endColumn >= previous.startColumn;
@@ -362,6 +407,11 @@ function renderEventBars(week, weekDays, todayKey) {
 }
 
 function renderCalendar() {
+  document.documentElement.classList.remove(
+    "show-three-weeks",
+    "show-two-weeks",
+    "show-one-week",
+  );
   const firstCell = visibleRangeStart(displayedMonth);
   const month = displayedMonth.getMonth();
   const today = new Date();
@@ -407,6 +457,7 @@ function renderCalendar() {
       cell.style.setProperty("--event-bar-height", `${dayBarHeights[dayIndex]}px`);
     });
   }
+  updateVisibleWeeks();
 }
 
 async function loadCalendar() {
@@ -427,7 +478,14 @@ async function loadCalendar() {
     if (requestId !== calendarRequestId) return;
     document.documentElement.classList.toggle("dark-mode", result.dark_mode === true);
     if (Number.isFinite(result.kiosk_scale_factor) && result.kiosk_scale_factor > 0) {
-      document.documentElement.style.zoom = String(result.kiosk_scale_factor);
+      const scaleChanged = kioskScaleFactor !== result.kiosk_scale_factor;
+      kioskScaleFactor = result.kiosk_scale_factor;
+      document.documentElement.style.zoom = String(kioskScaleFactor);
+      document.documentElement.style.setProperty(
+        "--kiosk-scale-factor",
+        String(kioskScaleFactor),
+      );
+      if (scaleChanged) renderCalendar();
     }
     if (Number.isInteger(result.refresh_minutes) && result.refresh_minutes >= 0) {
       refreshRateMinutes = result.refresh_minutes;
@@ -474,6 +532,7 @@ loadCalendar();
 
 let resizeFrame = 0;
 window.addEventListener("resize", () => {
+  updateVisibleWeeks();
   cancelAnimationFrame(resizeFrame);
   resizeFrame = requestAnimationFrame(() => {
     renderWeekdayHeaders();

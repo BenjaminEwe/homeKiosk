@@ -1,5 +1,6 @@
 :root {
   color-scheme: light;
+  --kiosk-scale-factor: 1;
   --page-background: #ffffff;
   --dimmed-background: #fbfbfd;
   --separator: #f5f5f9;
@@ -46,9 +47,10 @@
 
 body {
   margin: 0;
-  min-width: 320px;
-  height: 100vh;
-  height: 100dvh;
+  width: calc(100vw / var(--kiosk-scale-factor));
+  min-width: calc(320px / var(--kiosk-scale-factor));
+  height: calc(100vh / var(--kiosk-scale-factor));
+  height: calc(100dvh / var(--kiosk-scale-factor));
   overflow: hidden;
   background: var(--page-background);
 }
@@ -403,32 +405,26 @@ p {
   }
 }
 
-@media (max-height: 560px) {
-  .week:first-child {
-    display: none;
-  }
-
-  .days {
-    grid-template-rows: repeat(3, minmax(0, 1fr));
-  }
+.show-three-weeks .week:first-child {
+  display: none;
 }
 
-@media (max-height: 400px) {
-  .week:last-child {
-    display: none;
-  }
-
-  .days {
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-  }
+.show-three-weeks .days {
+  grid-template-rows: repeat(3, minmax(0, 1fr));
 }
 
-@media (max-height: 250px) {
-  .week:nth-child(3) {
-    display: none;
-  }
+.show-two-weeks .week:last-child {
+  display: none;
+}
 
-  .days {
-    grid-template-rows: minmax(0, 1fr);
-  }
+.show-two-weeks .days {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.show-one-week .week:nth-child(3) {
+  display: none;
+}
+
+.show-one-week .days {
+  grid-template-rows: minmax(0, 1fr);
 }
