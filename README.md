@@ -56,6 +56,7 @@ locale = da-DK
 refresh-rate = 5
 dark-mode = false
 show-week-numbers = true
+kiosk-scale-factor = 1.0
 ```
 
 Calendar types:
@@ -79,6 +80,7 @@ Optional `[settings]` values:
 | `dark-mode` | Use the dark color scheme | `false` |
 | `show-week-numbers` | Show ISO week numbers | `true` |
 | `strip-person-prefixes` | Replace configured person prefixes with emojis | `true` |
+| `kiosk-scale-factor` | Scale the display in kiosk deployments (for example, `1.2` for 120%) | `1.0` |
 
 You can also configure people and birthdays:
 

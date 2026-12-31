@@ -2,6 +2,7 @@
 import argparse
 import configparser
 import json
+import math
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -73,6 +74,7 @@ class ServerConfig:
     locale: str
     dark_mode: bool
     show_week_numbers: bool
+    kiosk_scale_factor: float = 1.0
 
 
 def load_calendar_configuration():
@@ -127,6 +129,18 @@ def load_calendar_configuration():
         raise CalendarConfigError(
             "[settings] show-week-numbers must be a boolean value."
         ) from error
+    try:
+        kiosk_scale_factor = config.getfloat(
+            "settings", "kiosk-scale-factor", fallback=1.0
+        )
+    except ValueError as error:
+        raise CalendarConfigError(
+            "[settings] kiosk-scale-factor must be a positive number."
+        ) from error
+    if not math.isfinite(kiosk_scale_factor) or kiosk_scale_factor <= 0:
+        raise CalendarConfigError(
+            "[settings] kiosk-scale-factor must be a positive number."
+        )
 
     calendar_sections = []
     person_sections = []
@@ -296,6 +310,7 @@ def load_calendar_configuration():
         locale=locale,
         dark_mode=dark_mode,
         show_week_numbers=show_week_numbers,
+        kiosk_scale_factor=kiosk_scale_factor,
     )
 
 
@@ -457,6 +472,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                     "refresh_minutes": 0,
                     "locale": "",
                     "show_week_numbers": True,
+                    "kiosk_scale_factor": 1.0,
                 },
                 200,
             )
@@ -467,6 +483,7 @@ class KioskHandler(BaseHTTPRequestHandler):
         locale = ""
         dark_mode = False
         show_week_numbers = True
+        kiosk_scale_factor = 1.0
         try:
             config = load_calendar_configuration()
             calendars = config.calendars
@@ -475,6 +492,7 @@ class KioskHandler(BaseHTTPRequestHandler):
             locale = config.locale
             dark_mode = config.dark_mode
             show_week_numbers = config.show_week_numbers
+            kiosk_scale_factor = config.kiosk_scale_factor
             birthdays = build_birthdays(
                 range_start, range_end, calendars[0].people
             )
@@ -506,6 +524,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                     "locale": locale,
                     "dark_mode": dark_mode,
                     "show_week_numbers": show_week_numbers,
+                    "kiosk_scale_factor": kiosk_scale_factor,
                 },
                 502,
             )
@@ -518,6 +537,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                     "locale": locale,
                     "dark_mode": dark_mode,
                     "show_week_numbers": show_week_numbers,
+                    "kiosk_scale_factor": kiosk_scale_factor,
                 },
                 502,
             )
@@ -531,6 +551,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                 "locale": locale,
                 "dark_mode": dark_mode,
                 "show_week_numbers": show_week_numbers,
+                "kiosk_scale_factor": kiosk_scale_factor,
             },
             200,
         )

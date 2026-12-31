@@ -426,6 +426,9 @@ async function loadCalendar() {
     const result = await response.json();
     if (requestId !== calendarRequestId) return;
     document.documentElement.classList.toggle("dark-mode", result.dark_mode === true);
+    if (Number.isFinite(result.kiosk_scale_factor) && result.kiosk_scale_factor > 0) {
+      document.documentElement.style.zoom = String(result.kiosk_scale_factor);
+    }
     if (Number.isInteger(result.refresh_minutes) && result.refresh_minutes >= 0) {
       refreshRateMinutes = result.refresh_minutes;
     }

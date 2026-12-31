@@ -101,6 +101,45 @@ class CalendarConfigTests(unittest.TestCase):
                 ):
                     load_calendar_configuration()
 
+    def test_kiosk_scale_factor_defaults_to_one_and_can_be_configured(self):
+        with TemporaryDirectory() as directory:
+            config_file = Path(directory) / "calendar.ini"
+            config_file.write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertEqual(
+                    load_calendar_configuration().kiosk_scale_factor, 1.0
+                )
+
+            config_file.write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[settings]\nkiosk-scale-factor = 1.25\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertEqual(
+                    load_calendar_configuration().kiosk_scale_factor, 1.25
+                )
+
+    def test_rejects_invalid_kiosk_scale_factor(self):
+        for value in ("not-a-number", "0", "-1", "nan", "inf"):
+            with self.subTest(value=value), TemporaryDirectory() as directory:
+                (Path(directory) / "calendar.ini").write_text(
+                    "[calendar]\ntype = icloud\n"
+                    "url = https://p12-caldav.icloud.com/published/2/example\n"
+                    f"[settings]\nkiosk-scale-factor = {value}\n",
+                    encoding="utf-8",
+                )
+                with patch("server.ROOT", Path(directory)):
+                    with self.assertRaisesRegex(
+                        CalendarConfigError, "kiosk-scale-factor"
+                    ):
+                        load_calendar_configuration()
+
     def test_rejects_invalid_person_prefix_setting(self):
         with TemporaryDirectory() as directory:
             (Path(directory) / "calendar.ini").write_text(
@@ -809,7 +848,8 @@ END:VCALENDAR
                 "type = holiday\n"
                 "locale = danish\n"
                 "language = da\n"
-                "color = yellow\n",
+                "color = yellow\n"
+                "[settings]\nkiosk-scale-factor = 1.2\n",
                 encoding="utf-8",
             )
             with patch("server.ROOT", Path(directory)), patch(
@@ -837,6 +877,7 @@ END:VCALENDAR
         event = result["events"][0]
         self.assertEqual(event["summary"], "Nytårsdag")
         self.assertEqual(event["color"], "yellow")
+        self.assertEqual(result["kiosk_scale_factor"], 1.2)
         self.assertIn("da.danish.official", urlopen.call_args.args[0].full_url)
 
 
@@ -1068,6 +1109,7 @@ class CalendarHandlerTests(unittest.TestCase):
                 "locale": "",
                 "dark_mode": False,
                 "show_week_numbers": True,
+                "kiosk_scale_factor": 1.0,
             },
             200,
         )
@@ -1209,6 +1251,7 @@ class MockCalendarTests(unittest.TestCase):
                 "refresh_minutes": 0,
                 "locale": "",
                 "show_week_numbers": True,
+                "kiosk_scale_factor": 1.0,
             },
             200,
         )
