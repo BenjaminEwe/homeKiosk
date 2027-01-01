@@ -106,6 +106,33 @@ match-people = true
 Colors may be CSS color names or hex values. A birthday is shown in the
 calendar on its matching date, with the person's age for that year.
 
+## Bin Days
+
+Configure bin collections in `calendar.ini`; the kiosk UI stays read-only.
+Each `[bin_day.NAME]` section defines a type and the weekday it appears on.
+The section name supplies a display name if `name` is omitted.
+
+```ini
+[bin_day.general]
+name = General waste
+emoji = 🗑️
+color = #64748b
+weekday = Monday
+frequency = weekly
+
+[bin_day.recycling]
+emoji = ♻️
+color = #3f8f6b
+weekday = Thursday
+frequency = evens
+```
+
+`emoji` and `color` are optional; they default to a trash-bin icon and slate
+color. `frequency` can be `weekly`, `odds`, or `evens`; the latter two match
+odd- or even-numbered ISO weeks. No start date is needed. Small colored icons
+mark matching dates, including past dates, without adding bin days to the event
+list.
+
 ## Preview With Mock Events
 
 Start the kiosk using generated events without accessing `calendar.ini` or

@@ -23,6 +23,7 @@ from icloud_calendar import (
     validate_icloud_url,
 )
 from server import (
+    BinDayConfig,
     CalendarConfig,
     CalendarConfigError,
     KioskHandler,
@@ -38,6 +39,80 @@ from server import (
 
 
 class CalendarConfigTests(unittest.TestCase):
+    def test_loads_weekly_odd_and_even_bin_day_schedules(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[bin_day.general]\n"
+                "name = General waste\n"
+                "emoji = 🗑️\n"
+                "color = #777777\n"
+                "weekday = Monday\n"
+                "frequency = weekly\n"
+                "[bin_day.recycling]\n"
+                "emoji = ♻️\n"
+                "color = green\n"
+                "weekday = Thursday\n"
+                "frequency = evens\n"
+                "[bin_day.compost]\n"
+                "weekday = Friday\n"
+                "frequency = odds\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                self.assertEqual(
+                    load_calendar_configuration().bin_days,
+                    (
+                        BinDayConfig(
+                            "General waste", "🗑️", "#777777", 0, "weekly"
+                        ),
+                        BinDayConfig(
+                            "Recycling", "♻️", "green", 3, "evens"
+                        ),
+                        BinDayConfig(
+                            "Compost", "🗑️", "#64748b", 4, "odds"
+                        ),
+                    ),
+                )
+
+    def test_rejects_invalid_bin_day_settings(self):
+        for option, value in (
+            ("weekday", "Funday"),
+            ("frequency", "monthly"),
+            ("frequency", "fortnightly"),
+            ("color", "url(javascript:alert(1))"),
+        ):
+            with self.subTest(option=option, value=value), TemporaryDirectory() as directory:
+                (Path(directory) / "calendar.ini").write_text(
+                    "[calendar]\ntype = icloud\n"
+                    "url = https://p12-caldav.icloud.com/published/2/example\n"
+                    "[bin_day.general]\n"
+                    "weekday = Monday\n"
+                    f"{option} = {value}\n",
+                    encoding="utf-8",
+                )
+                with patch("server.ROOT", Path(directory)):
+                    with self.assertRaises(CalendarConfigError):
+                        load_calendar_configuration()
+
+    def test_rejects_legacy_week_option(self):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "calendar.ini").write_text(
+                "[calendar]\ntype = icloud\n"
+                "url = https://p12-caldav.icloud.com/published/2/example\n"
+                "[bin_day.general]\n"
+                "weekday = Monday\n"
+                "frequency = evens\n"
+                "week = even\n",
+                encoding="utf-8",
+            )
+            with patch("server.ROOT", Path(directory)):
+                with self.assertRaisesRegex(
+                    CalendarConfigError, "no longer supported"
+                ):
+                    load_calendar_configuration()
+
     def test_refresh_rate_defaults_to_zero_and_can_be_configured(self):
         with TemporaryDirectory() as directory:
             config_file = Path(directory) / "calendar.ini"
@@ -1075,7 +1150,10 @@ class CalendarHandlerTests(unittest.TestCase):
         with patch(
             "server.load_calendar_configuration",
             return_value=ServerConfig(
-                tuple(calendars), 15, True, "", False, True
+                tuple(calendars), 15, True, "", False, True,
+                bin_days=(
+                    BinDayConfig("Recycling", "♻️", "green", 3, "evens"),
+                ),
             ),
         ), patch(
             "server.icloud_calendar.fetch_events",
@@ -1110,6 +1188,15 @@ class CalendarHandlerTests(unittest.TestCase):
                 "dark_mode": False,
                 "show_week_numbers": True,
                 "kiosk_scale_factor": 1.0,
+                "bin_days": [
+                    {
+                        "name": "Recycling",
+                        "emoji": "♻️",
+                        "color": "green",
+                        "weekday": 3,
+                        "frequency": "evens",
+                    }
+                ],
             },
             200,
         )
@@ -1252,6 +1339,7 @@ class MockCalendarTests(unittest.TestCase):
                 "locale": "",
                 "show_week_numbers": True,
                 "kiosk_scale_factor": 1.0,
+                "bin_days": [],
             },
             200,
         )

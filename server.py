@@ -38,6 +38,15 @@ CALENDAR_COLOR_PATTERN = re.compile(
     r"(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|[a-z]+)",
     re.IGNORECASE,
 )
+WEEKDAYS = {
+    "monday": 0,
+    "tuesday": 1,
+    "wednesday": 2,
+    "thursday": 3,
+    "friday": 4,
+    "saturday": 5,
+    "sunday": 6,
+}
 
 
 class CalendarConfigError(Exception):
@@ -67,6 +76,15 @@ class CalendarConfig:
 
 
 @dataclass(frozen=True)
+class BinDayConfig:
+    name: str
+    emoji: str
+    color: str
+    weekday: int
+    frequency: str
+
+
+@dataclass(frozen=True)
 class ServerConfig:
     calendars: tuple
     refresh_minutes: int
@@ -75,6 +93,7 @@ class ServerConfig:
     dark_mode: bool
     show_week_numbers: bool
     kiosk_scale_factor: float = 1.0
+    bin_days: tuple = ()
 
 
 def load_calendar_configuration():
@@ -143,7 +162,9 @@ def load_calendar_configuration():
         )
 
     calendar_sections = []
+    bin_day_sections = []
     person_sections = []
+    seen_bin_day_names = set()
     for section_name in config.sections():
         if section_name.lower() == "calendar":
             calendar_sections.append((section_name, "calendar"))
@@ -163,9 +184,68 @@ def load_calendar_configuration():
                     "Use [person.NAME] with a simple name."
                 )
             person_sections.append((section_name, name))
+        elif section_name.lower().startswith("bin_day."):
+            name = section_name[len("bin_day."):]
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+                raise CalendarConfigError(
+                    f"Invalid bin-day section '[{section_name}]'. "
+                    "Use [bin_day.NAME] with a simple name."
+                )
+            if name.casefold() in seen_bin_day_names:
+                raise CalendarConfigError(
+                    f"Bin-day name '{name}' is configured more than once."
+                )
+            seen_bin_day_names.add(name.casefold())
+            bin_day_sections.append((section_name, name))
     if not calendar_sections:
         raise CalendarConfigError(
             "calendar.ini must contain a [calendar] or [calendar.NAME] section."
+        )
+
+    bin_days = []
+    for section_name, section_id in bin_day_sections:
+        section = config[section_name]
+        name = section.get(
+            "name", section_id.replace("_", " ").replace("-", " ").title()
+        ).strip()
+        emoji = section.get("emoji", "🗑️").strip()
+        color = section.get("color", "#64748b").strip()
+        weekday_name = section.get("weekday", "").strip().casefold()
+        frequency = section.get("frequency", "weekly").strip().casefold()
+        if not name or len(name) > 40:
+            raise CalendarConfigError(
+                f"[{section_name}] name must contain 1 to 40 characters."
+            )
+        if not emoji or len(emoji) > 8:
+            raise CalendarConfigError(
+                f"[{section_name}] emoji must contain 1 to 8 characters."
+            )
+        if not CALENDAR_COLOR_PATTERN.fullmatch(color):
+            raise CalendarConfigError(
+                f"[{section_name}] color must be a CSS color name or hex value."
+            )
+        if weekday_name not in WEEKDAYS:
+            raise CalendarConfigError(
+                f"[{section_name}] weekday must be a weekday name "
+                "(Monday through Sunday)."
+            )
+        if frequency not in ("weekly", "odds", "evens"):
+            raise CalendarConfigError(
+                f"[{section_name}] frequency must be weekly, odds, or evens."
+            )
+        if section.get("week", "").strip():
+            raise CalendarConfigError(
+                f"[{section_name}] week is no longer supported; set "
+                "frequency to weekly, odds, or evens."
+            )
+        bin_days.append(
+            BinDayConfig(
+                name,
+                emoji,
+                color,
+                WEEKDAYS[weekday_name],
+                frequency,
+            )
         )
 
     people = []
@@ -311,6 +391,7 @@ def load_calendar_configuration():
         dark_mode=dark_mode,
         show_week_numbers=show_week_numbers,
         kiosk_scale_factor=kiosk_scale_factor,
+        bin_days=tuple(bin_days),
     )
 
 
@@ -473,6 +554,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                     "locale": "",
                     "show_week_numbers": True,
                     "kiosk_scale_factor": 1.0,
+                    "bin_days": [],
                 },
                 200,
             )
@@ -484,6 +566,7 @@ class KioskHandler(BaseHTTPRequestHandler):
         dark_mode = False
         show_week_numbers = True
         kiosk_scale_factor = 1.0
+        bin_days = []
         try:
             config = load_calendar_configuration()
             calendars = config.calendars
@@ -493,6 +576,16 @@ class KioskHandler(BaseHTTPRequestHandler):
             dark_mode = config.dark_mode
             show_week_numbers = config.show_week_numbers
             kiosk_scale_factor = config.kiosk_scale_factor
+            bin_days = [
+                {
+                    "name": bin_day.name,
+                    "emoji": bin_day.emoji,
+                    "color": bin_day.color,
+                    "weekday": bin_day.weekday,
+                    "frequency": bin_day.frequency,
+                }
+                for bin_day in config.bin_days
+            ]
             birthdays = build_birthdays(
                 range_start, range_end, calendars[0].people
             )
@@ -525,6 +618,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                     "dark_mode": dark_mode,
                     "show_week_numbers": show_week_numbers,
                     "kiosk_scale_factor": kiosk_scale_factor,
+                    "bin_days": bin_days,
                 },
                 502,
             )
@@ -538,6 +632,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                     "dark_mode": dark_mode,
                     "show_week_numbers": show_week_numbers,
                     "kiosk_scale_factor": kiosk_scale_factor,
+                    "bin_days": bin_days,
                 },
                 502,
             )
@@ -552,6 +647,7 @@ class KioskHandler(BaseHTTPRequestHandler):
                 "dark_mode": dark_mode,
                 "show_week_numbers": show_week_numbers,
                 "kiosk_scale_factor": kiosk_scale_factor,
+                "bin_days": bin_days,
             },
             200,
         )

@@ -4,11 +4,22 @@ const weekdayHeaders = document.querySelectorAll(".weekday");
 let displayedMonth = new Date();
 let events = [];
 let birthdays = [];
+let binDayTypes = [];
 let calendarRequestId = 0;
 let refreshRateMinutes = 0;
 let calendarLocale = "";
 let showWeekNumbers = true;
 let kioskScaleFactor = 1;
+
+function binDaysForDate(date) {
+  const weekday = (date.getDay() + 6) % 7;
+  const weekNumber = isoWeekNumber(date);
+  return binDayTypes.filter((binDay) => (
+    binDay.weekday === weekday
+    && (binDay.frequency === "weekly"
+      || binDay.frequency === (weekNumber % 2 === 0 ? "evens" : "odds"))
+  ));
+}
 
 function updateVisibleWeeks() {
   const root = document.documentElement;
@@ -292,6 +303,17 @@ function createDayHeader(date, key, weekIndex, dayIndex) {
     header.append(monthName);
   }
 
+  binDaysForDate(date).forEach((type) => {
+    const indicator = document.createElement("span");
+    indicator.className = "bin-day-icon";
+    indicator.textContent = type.emoji;
+    indicator.style.setProperty("--bin-color", type.color);
+    indicator.title = `${type.name} bin day`;
+    indicator.setAttribute("role", "img");
+    indicator.setAttribute("aria-label", `${type.name} bin day`);
+    header.append(indicator);
+  });
+
   const birthdayGroups = new Map();
   birthdays
     .filter((birthday) => birthday.date === key)
@@ -507,11 +529,14 @@ async function loadCalendar() {
     const eventsChanged = JSON.stringify(events) !== JSON.stringify(result.events);
     const newBirthdays = Array.isArray(result.birthdays) ? result.birthdays : [];
     const birthdaysChanged = JSON.stringify(birthdays) !== JSON.stringify(newBirthdays);
+    const newBinDayTypes = Array.isArray(result.bin_days) ? result.bin_days : [];
+    const binDaysChanged = JSON.stringify(binDayTypes) !== JSON.stringify(newBinDayTypes);
     events = result.events;
     birthdays = newBirthdays;
+    binDayTypes = newBinDayTypes;
     console.log(`${events.length} events loaded.`);
     statusMessage.textContent = "";
-    if (eventsChanged || birthdaysChanged || localeChanged || weekNumbersChanged) {
+    if (eventsChanged || birthdaysChanged || binDaysChanged || localeChanged || weekNumbersChanged) {
       renderCalendar();
     }
   } catch (error) {

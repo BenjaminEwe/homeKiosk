@@ -279,6 +279,19 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+.bin-day-icon {
+  display: inline-grid;
+  width: clamp(18px, 2.8vh, 24px);
+  height: clamp(18px, 2.8vh, 24px);
+  flex: 0 0 auto;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bin-color) 20%, var(--dimmed-background));
+  font-size: 0.78rem;
+  line-height: 1;
+}
+
 .day.today .day-number {
   background: var(--today-background);
   color: var(--today-text);
@@ -396,10 +409,6 @@ p {
 }
 
 @media (max-width: 700px) {
-  .calendar-toolbar {
-    padding: 6px 8px;
-  }
-
   .weekday {
     padding: 5px 1px;
     font-size: 0.65rem;
