@@ -320,9 +320,6 @@ p {
 .event-title-line .event-name {
   min-width: 0;
   flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .event-continuation {
@@ -335,10 +332,14 @@ p {
 
 .event-times {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px;
   color: var(--event-muted-text);
   font-size: 0.85em;
+}
+
+.event-times > span {
   white-space: nowrap;
 }
 
